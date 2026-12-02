@@ -168,10 +168,21 @@ class JornadaSchemaTest extends TestCase
     {
         DB::table('RL_PERFIS_COMPETENCIAS')->delete();
         DB::table('TB_COMPETENCIAS')->delete();
+        DB::table('TB_PESO_CRIT_COMPETENCIA')->delete();
+
+        foreach ($this->legacyKnowledgeAreas() as $id => $name) {
+            DB::table('TB_AREA_CONHECIMENTO')
+                ->where('PK_AREA_CONHECIMENTO', $id)
+                ->update(['NO_AREA_CONHECIMENTO_PT' => $name]);
+        }
+
         DB::table('TB_AREA_CONHECIMENTO')->whereIn('PK_AREA_CONHECIMENTO', [18, 19])->delete();
-        DB::table('TB_AREA_CONHECIMENTO')
-            ->where('PK_AREA_CONHECIMENTO', 3)
-            ->update(['NO_AREA_CONHECIMENTO_PT' => 'Documentos Orientativos']);
+        DB::table('TB_PESO_CRIT_COMPETENCIA')->insert([
+            ['FK_PERFIS_JORNADA' => 6, 'FK_AREA_CONHECIMENTO' => 4, 'NU_PESO_CRIT_COMPETENCIA' => 12],
+            ['FK_PERFIS_JORNADA' => 1, 'FK_AREA_CONHECIMENTO' => 5, 'NU_PESO_CRIT_COMPETENCIA' => 10],
+            ['FK_PERFIS_JORNADA' => 6, 'FK_AREA_CONHECIMENTO' => 5, 'NU_PESO_CRIT_COMPETENCIA' => 20],
+            ['FK_PERFIS_JORNADA' => 16, 'FK_AREA_CONHECIMENTO' => 5, 'NU_PESO_CRIT_COMPETENCIA' => 30],
+        ]);
 
         $migration = require database_path('migrations/2026_11_24_000000_populate_fixed_jornada_competencies.php');
         $migration->up();
@@ -183,6 +194,79 @@ class JornadaSchemaTest extends TestCase
         ]);
         $this->assertDatabaseCount('TB_COMPETENCIAS', 256);
         $this->assertDatabaseCount('RL_PERFIS_COMPETENCIAS', 2556);
+        $this->assertDatabaseHas('TB_PESO_CRIT_COMPETENCIA', [
+            'FK_PERFIS_JORNADA' => 6,
+            'FK_AREA_CONHECIMENTO' => 5,
+            'NU_PESO_CRIT_COMPETENCIA' => 12,
+        ]);
+        $this->assertDatabaseHas('TB_PESO_CRIT_COMPETENCIA', [
+            'FK_PERFIS_JORNADA' => 1,
+            'FK_AREA_CONHECIMENTO' => 6,
+            'NU_PESO_CRIT_COMPETENCIA' => 17,
+        ]);
+        $this->assertDatabaseHas('TB_PESO_CRIT_COMPETENCIA', [
+            'FK_PERFIS_JORNADA' => 6,
+            'FK_AREA_CONHECIMENTO' => 7,
+            'NU_PESO_CRIT_COMPETENCIA' => 14.439,
+        ]);
+        $this->assertDatabaseHas('TB_PESO_CRIT_COMPETENCIA', [
+            'FK_PERFIS_JORNADA' => 16,
+            'FK_AREA_CONHECIMENTO' => 6,
+            'NU_PESO_CRIT_COMPETENCIA' => 11.31,
+        ]);
+        $this->assertDatabaseHas('TB_PESO_CRIT_COMPETENCIA', [
+            'FK_PERFIS_JORNADA' => 16,
+            'FK_AREA_CONHECIMENTO' => 7,
+            'NU_PESO_CRIT_COMPETENCIA' => 6.66,
+        ]);
+    }
+
+    public function test_it_creates_missing_competency_tables_on_a_legacy_installation(): void
+    {
+        DB::table('RL_PERFIS_COMPETENCIAS')->delete();
+        DB::table('TB_COMPETENCIAS')->delete();
+        Schema::dropIfExists('TB_CONHECIMENTOS_ADQUIRIDOS');
+        Schema::dropIfExists('RL_PERFIS_COMPETENCIAS');
+        Schema::dropIfExists('TB_COMPETENCIAS');
+
+        $migration = require database_path('migrations/2026_11_24_000000_populate_fixed_jornada_competencies.php');
+        $migration->up();
+
+        $this->assertTrue(Schema::hasTable('TB_COMPETENCIAS'));
+        $this->assertTrue(Schema::hasTable('RL_PERFIS_COMPETENCIAS'));
+        $this->assertDatabaseCount('TB_COMPETENCIAS', 256);
+        $this->assertDatabaseCount('RL_PERFIS_COMPETENCIAS', 2556);
+    }
+
+    public function test_it_rejects_extra_rows_that_hide_missing_fixed_competencies(): void
+    {
+        DB::table('RL_PERFIS_COMPETENCIAS')->where('FK_COMPETENCIAS', 1)->delete();
+        DB::table('TB_COMPETENCIAS')->where('PK_COMPETENCIAS', 1)->delete();
+        DB::table('TB_COMPETENCIAS')->insert([
+            'PK_COMPETENCIAS' => 257,
+            'FK_DOMINIO_CONHECIMENTO' => 1,
+            'FK_AREA_CONHECIMENTO' => 1,
+            'FK_DIFICULDADE' => 1,
+            'NO_COMPETENCIAS_PT' => 'Registro adicional',
+        ]);
+        DB::table('RL_PERFIS_COMPETENCIAS')->insert([
+            'FK_PERFIS_JORNADA' => 1,
+            'FK_COMPETENCIAS' => 257,
+        ]);
+
+        $migration = require database_path('migrations/2026_11_24_000000_populate_fixed_jornada_competencies.php');
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('fixed journey competency data is incomplete');
+        $migration->up();
+    }
+
+    public function test_fixed_knowledge_area_english_name_is_spelled_correctly(): void
+    {
+        $this->assertDatabaseHas('TB_AREA_CONHECIMENTO', [
+            'PK_AREA_CONHECIMENTO' => 4,
+            'NO_AREA_CONHECIMENTO_EN' => 'Guidance Documents - Information Security',
+        ]);
     }
 
     public function test_manual_swagger_dashboard_seeder_uses_latest_jornada_schema(): void

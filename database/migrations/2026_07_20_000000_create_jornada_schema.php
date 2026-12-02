@@ -76,10 +76,10 @@ return new class extends Migration
             $table->unsignedInteger('FK_DOMINIO_CONHECIMENTO')->nullable();
             $table->unsignedInteger('FK_AREA_CONHECIMENTO')->nullable();
             $table->unsignedInteger('FK_DIFICULDADE')->nullable();
-            $table->string('NO_ORIGEM_COMPETENCIAS_PT', 50)->nullable();
-            $table->string('NO_ORIGEM_COMPETENCIAS_EN', 50)->nullable();
-            $table->string('NO_COMPETENCIAS_PT', 100)->nullable();
-            $table->string('NO_COMPETENCIAS_EN', 100)->nullable();
+            $table->string('NO_ORIGEM_COMPETENCIAS_PT', 500)->nullable();
+            $table->string('NO_ORIGEM_COMPETENCIAS_EN', 500)->nullable();
+            $table->string('NO_COMPETENCIAS_PT', 500)->nullable();
+            $table->string('NO_COMPETENCIAS_EN', 500)->nullable();
             $table->string('DS_COMPETENCIAS_PT', 500)->nullable();
             $table->string('DS_COMPETENCIAS_EN', 500)->nullable();
 
