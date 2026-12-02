@@ -238,6 +238,64 @@ class JornadaSchemaTest extends TestCase
         $this->assertDatabaseCount('RL_PERFIS_COMPETENCIAS', 2556);
     }
 
+    public function test_it_preserves_fixed_area_five_competencies_when_remapping_legacy_areas(): void
+    {
+        $fixedCompetencies = [];
+
+        foreach ([4, 5, 6] as $areaId) {
+            $fixedCompetencies[$areaId] = (array) DB::table('TB_COMPETENCIAS')
+                ->where('FK_AREA_CONHECIMENTO', $areaId)
+                ->orderBy('PK_COMPETENCIAS')
+                ->firstOrFail();
+        }
+
+        DB::table('RL_PERFIS_COMPETENCIAS')->delete();
+        DB::table('TB_COMPETENCIAS')->delete();
+
+        foreach ($this->legacyKnowledgeAreas() as $id => $name) {
+            DB::table('TB_AREA_CONHECIMENTO')
+                ->where('PK_AREA_CONHECIMENTO', $id)
+                ->update(['NO_AREA_CONHECIMENTO_PT' => $name]);
+        }
+
+        DB::table('TB_AREA_CONHECIMENTO')->whereIn('PK_AREA_CONHECIMENTO', [18, 19])->delete();
+        foreach ($fixedCompetencies as $fixedCompetency) {
+            DB::table('TB_COMPETENCIAS')->insert($fixedCompetency);
+        }
+        DB::table('TB_COMPETENCIAS')->insert([
+            'PK_COMPETENCIAS' => 1000,
+            'FK_DOMINIO_CONHECIMENTO' => 1,
+            'FK_AREA_CONHECIMENTO' => 5,
+            'FK_DIFICULDADE' => 1,
+            'NO_COMPETENCIAS_PT' => 'Competência legada de tecnologia',
+        ]);
+
+        $migration = require database_path('migrations/2026_11_24_000000_populate_fixed_jornada_competencies.php');
+
+        try {
+            $migration->up();
+            $this->fail('The incomplete fixed dataset should not be accepted.');
+        } catch (RuntimeException $exception) {
+            $this->assertStringContainsString('fixed journey competency data is incomplete', $exception->getMessage());
+        }
+
+        foreach ($fixedCompetencies as $areaId => $fixedCompetency) {
+            $this->assertDatabaseHas('TB_COMPETENCIAS', [
+                'PK_COMPETENCIAS' => $fixedCompetency['PK_COMPETENCIAS'],
+                'FK_AREA_CONHECIMENTO' => $areaId,
+            ]);
+        }
+        $this->assertDatabaseHas('TB_COMPETENCIAS', [
+            'PK_COMPETENCIAS' => 1000,
+            'FK_AREA_CONHECIMENTO' => 6,
+        ]);
+        $this->assertDatabaseHas('TB_PESO_CRIT_COMPETENCIA', [
+            'FK_PERFIS_JORNADA' => 1,
+            'FK_AREA_CONHECIMENTO' => 5,
+            'NU_PESO_CRIT_COMPETENCIA' => 8,
+        ]);
+    }
+
     public function test_it_rejects_extra_rows_that_hide_missing_fixed_competencies(): void
     {
         DB::table('RL_PERFIS_COMPETENCIAS')->where('FK_COMPETENCIAS', 1)->delete();
@@ -438,7 +496,16 @@ class JornadaSchemaTest extends TestCase
             $this->assertDatabaseCount('TB_CRITERIOS', 6);
             $this->assertDatabaseCount('TB_SUBCRITERIOS', 10);
             $this->assertDatabaseCount('TB_PERFIS_JORNADA', 21);
+            $this->assertDatabaseCount('TB_AREA_CONHECIMENTO', 19);
             $this->assertDatabaseCount('TB_PESO_CRIT_COMPETENCIA', 270);
+            $this->assertDatabaseHas('TB_AREA_CONHECIMENTO', [
+                'PK_AREA_CONHECIMENTO' => 18,
+                'NO_AREA_CONHECIMENTO_PT' => 'Gestão de Mudança',
+            ]);
+            $this->assertDatabaseHas('TB_AREA_CONHECIMENTO', [
+                'PK_AREA_CONHECIMENTO' => 19,
+                'NO_AREA_CONHECIMENTO_PT' => 'Gestão de Conformidade',
+            ]);
             $this->assertDatabaseHas('TB_PESO_CRIT_COMPETENCIA', [
                 'FK_PERFIS_JORNADA' => 1,
                 'FK_AREA_CONHECIMENTO' => 5,

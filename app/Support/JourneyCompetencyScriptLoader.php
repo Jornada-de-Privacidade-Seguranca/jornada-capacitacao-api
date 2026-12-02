@@ -95,10 +95,18 @@ final class JourneyCompetencyScriptLoader
                 self::EXPECTED_COMPETENCY_COUNT,
                 true,
             );
+            $lastProfileCompetencyId = (int) DB::table('RL_PERFIS_COMPETENCIAS')->max('PK_PERFIS_COMPETENCIAS');
+            self::setPostgresSequence(
+                'RL_PERFIS_COMPETENCIAS',
+                'PK_PERFIS_COMPETENCIAS',
+                'public.sq_perfis_competencias',
+                max($lastProfileCompetencyId, 1),
+                $lastProfileCompetencyId > 0,
+            );
         });
     }
 
-    private static function synchronizeKnowledgeAreas(): void
+    public static function synchronizeKnowledgeAreas(): void
     {
         $areas = self::fixedKnowledgeAreas();
         $existing = self::existingKnowledgeAreaNames();
@@ -243,19 +251,25 @@ final class JourneyCompetencyScriptLoader
             return;
         }
 
-        $ambiguous = DB::table('TB_COMPETENCIAS')
-            ->where('FK_AREA_CONHECIMENTO', 5)
-            ->where(fn ($query) => $query->whereNull('FK_DOMINIO_CONHECIMENTO')->orWhereNotIn('FK_DOMINIO_CONHECIMENTO', [1, 2]))
-            ->exists();
+        $fixedCompetencies = self::expectedCompetenciesFromScripts();
+        $legacyCompetencies = DB::table('TB_COMPETENCIAS')->where('FK_AREA_CONHECIMENTO', 5)->get();
 
-        if ($ambiguous) {
-            throw new RuntimeException('Cannot split legacy knowledge area 5 for competencies without a privacy or security domain.');
+        foreach ($legacyCompetencies as $competency) {
+            $expected = $fixedCompetencies[(int) $competency->PK_COMPETENCIAS] ?? null;
+            if (self::matchesFixedCompetency($competency, $expected)) {
+                continue;
+            }
+
+            $domainId = (int) $competency->FK_DOMINIO_CONHECIMENTO;
+
+            if (! in_array($domainId, [1, 2], true)) {
+                throw new RuntimeException('Cannot split legacy knowledge area 5 for competencies without a privacy or security domain.');
+            }
+
+            DB::table('TB_COMPETENCIAS')
+                ->where('PK_COMPETENCIAS', $competency->PK_COMPETENCIAS)
+                ->update(['FK_AREA_CONHECIMENTO' => $domainId === 1 ? 6 : 7]);
         }
-
-        DB::table('TB_COMPETENCIAS')->where('FK_AREA_CONHECIMENTO', 5)->where('FK_DOMINIO_CONHECIMENTO', 1)
-            ->update(['FK_AREA_CONHECIMENTO' => 6]);
-        DB::table('TB_COMPETENCIAS')->where('FK_AREA_CONHECIMENTO', 5)->where('FK_DOMINIO_CONHECIMENTO', 2)
-            ->update(['FK_AREA_CONHECIMENTO' => 7]);
     }
 
     private static function remapLegacyWeightReferences(): void
@@ -265,15 +279,60 @@ final class JourneyCompetencyScriptLoader
         }
 
         $fixedWeights = self::expectedAreaWeightsFromFixedData();
+
+        if (self::fixedAreaWeightsAreSynchronized($fixedWeights)) {
+            return;
+        }
+
         $weights = DB::table('TB_PESO_CRIT_COMPETENCIA as weights')
             ->leftJoin('TB_PERFIS_JORNADA as profiles', 'profiles.PK_PERFIS_JORNADA', '=', 'weights.FK_PERFIS_JORNADA')
-            ->select('weights.PK_PESO_CRIT_COMPETENCIA', 'weights.FK_PERFIS_JORNADA', 'profiles.FK_DOMINIO_CONHECIMENTO')
+            ->select(
+                'weights.PK_PESO_CRIT_COMPETENCIA',
+                'weights.FK_PERFIS_JORNADA',
+                'weights.NU_PESO_CRIT_COMPETENCIA',
+                'profiles.FK_DOMINIO_CONHECIMENTO',
+            )
             ->where('weights.FK_AREA_CONHECIMENTO', 5)
             ->get();
 
         foreach ($weights as $weight) {
+            $fixedAreaFiveWeight = $fixedWeights[$weight->FK_PERFIS_JORNADA.':5'] ?? null;
+
+            if ($fixedAreaFiveWeight !== null && (float) $weight->NU_PESO_CRIT_COMPETENCIA === (float) $fixedAreaFiveWeight) {
+                continue;
+            }
+
             self::remapLegacyAreaFiveWeight($weight, $fixedWeights);
         }
+    }
+
+    /** @param array<string, string> $fixedWeights */
+    private static function fixedAreaWeightsAreSynchronized(array $fixedWeights): bool
+    {
+        $actualWeights = DB::table('TB_PESO_CRIT_COMPETENCIA')->get();
+
+        if ($actualWeights->count() !== count($fixedWeights)) {
+            return false;
+        }
+
+        $seen = [];
+
+        foreach ($actualWeights as $weight) {
+            $key = $weight->FK_PERFIS_JORNADA.':'.$weight->FK_AREA_CONHECIMENTO;
+            $expected = $fixedWeights[$key] ?? null;
+
+            if (
+                $expected === null
+                || isset($seen[$key])
+                || (float) $weight->NU_PESO_CRIT_COMPETENCIA !== (float) $expected
+            ) {
+                return false;
+            }
+
+            $seen[$key] = true;
+        }
+
+        return count($seen) === count($fixedWeights);
     }
 
     /**
@@ -335,9 +394,71 @@ final class JourneyCompetencyScriptLoader
 
     private static function moveAreaReference(string $table, int $from, int $to): void
     {
-        if (Schema::hasTable($table) && Schema::hasColumn($table, 'FK_AREA_CONHECIMENTO')) {
-            DB::table($table)->where('FK_AREA_CONHECIMENTO', $from)->update(['FK_AREA_CONHECIMENTO' => $to]);
+        if (! Schema::hasTable($table) || ! Schema::hasColumn($table, 'FK_AREA_CONHECIMENTO')) {
+            return;
         }
+
+        if ($table === 'TB_COMPETENCIAS') {
+            self::moveLegacyCompetencyAreaReferences($from, $to);
+
+            return;
+        }
+
+        if ($table === 'TB_PESO_CRIT_COMPETENCIA') {
+            self::moveLegacyWeightAreaReferences($from, $to);
+        }
+    }
+
+    private static function moveLegacyCompetencyAreaReferences(int $from, int $to): void
+    {
+        $fixedCompetencies = self::expectedCompetenciesFromScripts();
+        $competencies = DB::table('TB_COMPETENCIAS')->where('FK_AREA_CONHECIMENTO', $from)->get();
+
+        foreach ($competencies as $competency) {
+            if (self::matchesFixedCompetency($competency, $fixedCompetencies[(int) $competency->PK_COMPETENCIAS] ?? null)) {
+                continue;
+            }
+
+            DB::table('TB_COMPETENCIAS')
+                ->where('PK_COMPETENCIAS', $competency->PK_COMPETENCIAS)
+                ->update(['FK_AREA_CONHECIMENTO' => $to]);
+        }
+    }
+
+    private static function moveLegacyWeightAreaReferences(int $from, int $to): void
+    {
+        $fixedWeights = self::expectedAreaWeightsFromFixedData();
+        $weights = DB::table('TB_PESO_CRIT_COMPETENCIA')->where('FK_AREA_CONHECIMENTO', $from)->get();
+
+        foreach ($weights as $weight) {
+            $fixedWeight = $fixedWeights[$weight->FK_PERFIS_JORNADA.':'.$from] ?? null;
+
+            if ($fixedWeight !== null && (float) $weight->NU_PESO_CRIT_COMPETENCIA === (float) $fixedWeight) {
+                continue;
+            }
+
+            DB::table('TB_PESO_CRIT_COMPETENCIA')
+                ->where('PK_PESO_CRIT_COMPETENCIA', $weight->PK_PESO_CRIT_COMPETENCIA)
+                ->update(['FK_AREA_CONHECIMENTO' => $to]);
+        }
+    }
+
+    /**
+     * @param  array<string, string|null>|null  $expected
+     */
+    private static function matchesFixedCompetency(object $competency, ?array $expected): bool
+    {
+        if ($expected === null) {
+            return false;
+        }
+
+        foreach ($expected as $column => $value) {
+            if ((string) $competency->{$column} !== (string) $value) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static function setPostgresSequence(
