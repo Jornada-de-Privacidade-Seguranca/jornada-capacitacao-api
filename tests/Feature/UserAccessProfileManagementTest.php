@@ -82,12 +82,12 @@ class UserAccessProfileManagementTest extends TestCase
             'NO_PERFIS_PT' => 'DPO',
         ]);
 
-        // Duas finalizadas, uma em andamento e uma cancelada: so as finalizadas contam
+        // Duas finalizadas, uma em andamento e uma finalizada/cancelada: so as finalizadas contam
         foreach ([
             ['DH_FIM' => '2026-11-02 10:00:00', 'DH_CANCELADA_EM' => null],
             ['DH_FIM' => '2026-11-03 10:00:00', 'DH_CANCELADA_EM' => null],
             ['DH_FIM' => null, 'DH_CANCELADA_EM' => null],
-            ['DH_FIM' => null, 'DH_CANCELADA_EM' => '2026-11-04 10:00:00'],
+            ['DH_FIM' => '2026-11-05 10:00:00', 'DH_CANCELADA_EM' => '2026-11-04 10:00:00'],
         ] as $dates) {
             Journey::create([
                 'FK_USUARIO' => $user->PK_USUARIO,
