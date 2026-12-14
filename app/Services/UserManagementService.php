@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Exceptions\AdministratorProfileChangeForbiddenException;
 use App\Exceptions\EmailAlreadyInUseException;
 use App\Exceptions\LastAdministratorRequiredException;
 use App\Exceptions\SelfAccountOperationNotAllowedException;
@@ -107,9 +108,12 @@ class UserManagementService
 
             if ($previousProfileTypeId === ProfileType::ADMIN_ID
                 && $newProfileTypeId !== ProfileType::ADMIN_ID
-                && (int) $user->ST_ATIVO === self::ACTIVE_STATUS
-                && $this->userRepository->countActiveAdministratorsExcept($userId) === 0) {
-                throw new LastAdministratorRequiredException;
+                && (int) $user->ST_ATIVO === self::ACTIVE_STATUS) {
+                if ($this->userRepository->countActiveAdministratorsExcept($userId) === 0) {
+                    throw new LastAdministratorRequiredException;
+                }
+
+                throw new AdministratorProfileChangeForbiddenException;
             }
 
             $updatedUser = $this->userRepository->update($user, [
