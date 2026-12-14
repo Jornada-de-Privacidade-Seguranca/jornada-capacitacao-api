@@ -567,6 +567,7 @@ CREATE TABLE PUBLIC.TB_JORNADA(
 	NU_PONTUACAO_TOTAL DECIMAL(8,3),
 	TP_JORNADA_ATRIBUIDA INTEGER,
 	DH_CRIADO_EM TIMESTAMP,
+	DH_INICIO TIMESTAMP,
 	DH_FIM TIMESTAMP,
 	DH_CANCELADA_EM TIMESTAMP,
 	CONSTRAINT PK_JORNADA PRIMARY KEY (PK_JORNADA),
@@ -609,7 +610,8 @@ COMMENT ON COLUMN PUBLIC.TB_JORNADA.FK_ATUACAO_PERFIL IS 'Chave estrangeira para
 COMMENT ON COLUMN PUBLIC.TB_JORNADA.FK_SUBCRITERIOS_INGLES IS 'Chave estrangeira para a tabela TB_SUBCRITERIOS, armazena o nível de proficiência em inglês do usuário na jornada.';
 COMMENT ON COLUMN PUBLIC.TB_JORNADA.NU_PONTUACAO_TOTAL IS 'Pontuação total da jornada';
 COMMENT ON COLUMN PUBLIC.TB_JORNADA.TP_JORNADA_ATRIBUIDA IS 'Tipo da jornada atribuida ao usuário: 1 - Atribuída por um administrador. 2 - Atribuída por conta própria.';
-COMMENT ON COLUMN PUBLIC.TB_JORNADA.DH_CRIADO_EM IS 'Data de início da jornada no sistema';
+COMMENT ON COLUMN PUBLIC.TB_JORNADA.DH_CRIADO_EM IS 'Data de criação ou atribuição da jornada no sistema';
+COMMENT ON COLUMN PUBLIC.TB_JORNADA.DH_INICIO IS 'Data de início efetivo da jornada; nula enquanto uma jornada atribuída aguarda';
 COMMENT ON COLUMN PUBLIC.TB_JORNADA.DH_FIM IS 'Data de finalização da jornada no sistema';
 COMMENT ON COLUMN PUBLIC.TB_JORNADA.DH_CANCELADA_EM IS 'Data de cancelamento da jornada pelo usuário';
 

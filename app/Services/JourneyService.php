@@ -103,38 +103,100 @@ class JourneyService
             : Journey::ATTRIBUTION_ADMIN;
         $assignedByUserId = $isOwnJourney ? null : (int) $authenticatedUser->PK_USUARIO;
 
-        return DB::transaction(function () use ($requestedUser, $data, $attributionType, $assignedByUserId) {
-            $this->userRepository->lockForUpdate((int) $requestedUser->PK_USUARIO);
+        return DB::transaction(fn (): Journey => $this->createJourneyWithinTransaction(
+            requestedUser: $requestedUser,
+            journeyProfileId: (int) $data['journey_profile_id'],
+            isOwnJourney: $isOwnJourney,
+            attributionType: $attributionType,
+            assignedByUserId: $assignedByUserId,
+        ));
+    }
 
-            $user = $this->userRepository->findById((int) $requestedUser->PK_USUARIO);
-            $journeyProfileId = (int) $data['journey_profile_id'];
-            $hasJourneyHistory = $this->journeyRepository->hasAnyJourney((int) $requestedUser->PK_USUARIO);
+    private function createJourneyWithinTransaction(
+        Usuario $requestedUser,
+        int $journeyProfileId,
+        bool $isOwnJourney,
+        int $attributionType,
+        ?int $assignedByUserId,
+    ): Journey {
+        $userId = (int) $requestedUser->PK_USUARIO;
+        $this->userRepository->lockForUpdate($userId);
 
-            if (! $hasJourneyHistory) {
-                $selectedJourneyProfileId = (int) ($user?->FK_PERFIL_JORNADA ?? 0);
+        $user = $this->userRepository->findById($userId) ?? $requestedUser;
+        $this->ensureInitialJourneyProfileSelection($user, $journeyProfileId);
 
-                if ($selectedJourneyProfileId === 0) {
-                    throw new JourneyProfileSelectionException(JourneyProfileSelectionException::REQUIRED);
-                }
+        $ongoingJourney = $this->journeyRepository->findOngoingByUserForUpdate($userId);
+        $pendingAssignedJourney = $this->journeyRepository->findPendingAssignedByUserForUpdate($userId);
+        $isQueuedAssignment = $this->shouldQueueAssignedJourney(
+            isOwnJourney: $isOwnJourney,
+            ongoingJourney: $ongoingJourney,
+            pendingAssignedJourney: $pendingAssignedJourney,
+        );
+        $createdAt = now();
 
-                if ($selectedJourneyProfileId !== $journeyProfileId) {
-                    throw new JourneyProfileSelectionException(JourneyProfileSelectionException::MISMATCH);
-                }
-            }
+        return $this->journeyRepository->create([
+            'FK_USUARIO' => $requestedUser->PK_USUARIO,
+            'FK_USUARIO_ATRIBUIU' => $assignedByUserId,
+            'FK_PERFIS_JORNADA' => $journeyProfileId,
+            'TP_JORNADA_ATRIBUIDA' => $attributionType,
+            'DH_CRIADO_EM' => $createdAt,
+            'DH_INICIO' => $isQueuedAssignment ? null : $createdAt,
+            'DH_FIM' => null,
+        ]);
+    }
 
-            if ($this->journeyRepository->hasOngoingJourney((int) $requestedUser->PK_USUARIO)) {
+    private function ensureInitialJourneyProfileSelection(Usuario $user, int $journeyProfileId): void
+    {
+        if ($this->journeyRepository->hasAnyJourney((int) $user->PK_USUARIO)) {
+            return;
+        }
+
+        $selectedJourneyProfileId = (int) ($user->FK_PERFIL_JORNADA ?? 0);
+
+        if ($selectedJourneyProfileId === 0) {
+            throw new JourneyProfileSelectionException(JourneyProfileSelectionException::REQUIRED);
+        }
+
+        if ($selectedJourneyProfileId !== $journeyProfileId) {
+            throw new JourneyProfileSelectionException(JourneyProfileSelectionException::MISMATCH);
+        }
+    }
+
+    private function shouldQueueAssignedJourney(
+        bool $isOwnJourney,
+        ?Journey $ongoingJourney,
+        ?Journey $pendingAssignedJourney,
+    ): bool {
+        if ($isOwnJourney) {
+            if ($ongoingJourney !== null || $pendingAssignedJourney !== null) {
                 throw new OngoingJourneyExistsException;
             }
 
-            return $this->journeyRepository->create([
-                'FK_USUARIO' => $requestedUser->PK_USUARIO,
-                'FK_USUARIO_ATRIBUIU' => $assignedByUserId,
-                'FK_PERFIS_JORNADA' => $journeyProfileId,
-                'TP_JORNADA_ATRIBUIDA' => $attributionType,
-                'DH_CRIADO_EM' => now(),
-                'DH_FIM' => null,
-            ]);
-        });
+            return false;
+        }
+
+        if ($pendingAssignedJourney !== null) {
+            throw new OngoingJourneyExistsException;
+        }
+
+        if ($ongoingJourney === null) {
+            return false;
+        }
+
+        if ($this->isOwnOrLegacyJourney($ongoingJourney)) {
+            return true;
+        }
+
+        throw new OngoingJourneyExistsException;
+    }
+
+    private function isOwnOrLegacyJourney(Journey $journey): bool
+    {
+        if ((int) $journey->TP_JORNADA_ATRIBUIDA === Journey::ATTRIBUTION_SELF) {
+            return true;
+        }
+
+        return $journey->TP_JORNADA_ATRIBUIDA === null && $journey->FK_USUARIO_ATRIBUIU === null;
     }
 
     public function selectInitialJourneyProfile(Usuario $authenticatedUser, int $journeyProfileId): Usuario
@@ -232,9 +294,9 @@ class JourneyService
     public function finalizeCurrent(Usuario $authenticatedUser): Journey
     {
         return DB::transaction(function () use ($authenticatedUser): Journey {
-            $journey = $this->journeyRepository->findLatestByUserForUpdate(
-                (int) $authenticatedUser->PK_USUARIO,
-            );
+            $userId = (int) $authenticatedUser->PK_USUARIO;
+            $this->userRepository->lockForUpdate($userId);
+            $journey = $this->journeyRepository->findLatestByUserForUpdate($userId);
 
             if ($journey === null) {
                 throw new ModelNotFoundException;
@@ -257,11 +319,19 @@ class JourneyService
                 throw new IncompleteJourneyException(['answers.profile_experience']);
             }
 
+            $finishedAt = now();
+
             $this->journeyRepository->update($journey, [
                 'NU_PONTUACAO_TOTAL' => round($totalScore, 3),
                 'JS_SCORE_BREAKDOWN' => $scoreBreakdown,
-                'DH_FIM' => now(),
+                'DH_FIM' => $finishedAt,
             ]);
+
+            $pendingAssignedJourney = $this->journeyRepository->findPendingAssignedByUserForUpdate($userId);
+
+            if ($pendingAssignedJourney !== null) {
+                $this->journeyRepository->update($pendingAssignedJourney, ['DH_INICIO' => $finishedAt]);
+            }
 
             return $journey->refresh();
         });
@@ -269,7 +339,16 @@ class JourneyService
 
     public function cancelForUser(Usuario $authenticatedUser, int $journeyId): Journey
     {
-        return DB::transaction(function () use ($authenticatedUser, $journeyId): Journey {
+        $journey = $this->journeyRepository->findDetailedById($journeyId);
+
+        if ($journey === null) {
+            throw new ModelNotFoundException;
+        }
+
+        $userId = (int) $journey->FK_USUARIO;
+
+        return DB::transaction(function () use ($authenticatedUser, $journeyId, $userId): Journey {
+            $this->userRepository->lockForUpdate($userId);
             $journey = $this->journeyRepository->findDetailedByIdForUpdate($journeyId);
 
             if ($journey === null) {
@@ -278,7 +357,17 @@ class JourneyService
 
             $this->ensureCanCancelJourney($authenticatedUser, $journey);
 
-            $this->journeyRepository->update($journey, ['DH_CANCELADA_EM' => now()]);
+            $cancelledAt = now();
+            $this->journeyRepository->update($journey, ['DH_CANCELADA_EM' => $cancelledAt]);
+
+            if ($journey->DH_INICIO !== null
+                && (int) $journey->TP_JORNADA_ATRIBUIDA === Journey::ATTRIBUTION_SELF) {
+                $pendingAssignedJourney = $this->journeyRepository->findPendingAssignedByUserForUpdate($userId);
+
+                if ($pendingAssignedJourney !== null) {
+                    $this->journeyRepository->update($pendingAssignedJourney, ['DH_INICIO' => $cancelledAt]);
+                }
+            }
 
             return $journey->refresh();
         });
@@ -419,6 +508,10 @@ class JourneyService
         }
 
         if ($journey->DH_CANCELADA_EM !== null) {
+            throw new JourneyNotInProgressException;
+        }
+
+        if ($journey->DH_INICIO === null) {
             throw new JourneyNotInProgressException;
         }
 

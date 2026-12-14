@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Journey;
 use App\Services\JourneyService;
 use Exception;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -69,6 +70,15 @@ class UserJourneyCreateTest extends TestCase
             'TP_JORNADA_ATRIBUIDA' => 1,
             'DH_FIM' => null,
         ]);
+
+        $this->actingAs($admin)->withCsrfToken()
+            ->postJson("/api/users/{$user->PK_USUARIO}/journeys", [
+                'journey_profile_id' => $profile->PK_PERFIS_JORNADA,
+            ])
+            ->assertConflict()
+            ->assertJsonPath('code', 'JOURNEY_IN_PROGRESS');
+
+        $this->assertDatabaseCount('TB_JORNADA', 1);
     }
 
     public function test_administrator_cannot_start_a_users_first_journey_without_profile_selection(): void
@@ -308,6 +318,99 @@ class UserJourneyCreateTest extends TestCase
             'FK_PERFIS_JORNADA' => $ongoingProfile->PK_PERFIS_JORNADA,
             'DH_FIM' => null,
         ]);
+        $this->assertDatabaseCount('TB_JORNADA', 1);
+    }
+
+    public function test_administrator_can_queue_one_assigned_journey_behind_users_own_active_journey(): void
+    {
+        $admin = $this->activeUser('Admin Sistema', 1);
+        $user = $this->activeUser('Maria Silva', 2);
+        $activeProfile = $this->journeyProfile('Privacidade');
+        $assignedProfile = $this->journeyProfile('Seguranca');
+        $activeJourney = $this->journey($user, $activeProfile, '2026-08-01 09:00:00');
+        $activeJourney->update(['TP_JORNADA_ATRIBUIDA' => Journey::ATTRIBUTION_SELF]);
+
+        $queuedResponse = $this->actingAs($admin)->withCsrfToken()
+            ->postJson("/api/users/{$user->PK_USUARIO}/journeys", [
+                'journey_profile_id' => $assignedProfile->PK_PERFIS_JORNADA,
+            ])
+            ->assertCreated()
+            ->assertJsonPath('message', 'Jornada atribuida para inicio posterior com sucesso.')
+            ->assertJsonPath('data.user_id', $user->PK_USUARIO)
+            ->assertJsonPath('data.journey_profile.id', $assignedProfile->PK_PERFIS_JORNADA)
+            ->assertJsonPath('data.origin', 'assigned')
+            ->assertJsonPath('data.assigned_by.id', $admin->PK_USUARIO)
+            ->assertJsonPath('data.started_at', null)
+            ->assertJsonPath('data.status', 'pending');
+
+        $queuedJourneyId = $queuedResponse->json('data.id');
+
+        $this->assertDatabaseHas('TB_JORNADA', [
+            'PK_JORNADA' => $queuedJourneyId,
+            'FK_USUARIO' => $user->PK_USUARIO,
+            'FK_USUARIO_ATRIBUIU' => $admin->PK_USUARIO,
+            'TP_JORNADA_ATRIBUIDA' => Journey::ATTRIBUTION_ADMIN,
+            'DH_INICIO' => null,
+            'DH_FIM' => null,
+        ]);
+        $this->actingAs($admin)
+            ->getJson("/api/journeys/{$queuedJourneyId}")
+            ->assertOk()
+            ->assertJsonPath('data.status', 'pending')
+            ->assertJsonPath('data.started_at', null);
+
+        $this->assertSame(1, Journey::query()
+            ->where('FK_USUARIO', $user->PK_USUARIO)
+            ->whereNotNull('DH_INICIO')
+            ->whereNull('DH_FIM')
+            ->whereNull('DH_CANCELADA_EM')
+            ->count());
+
+        $this->actingAs($user)->withCsrfToken()
+            ->postJson("/api/users/{$user->PK_USUARIO}/journeys", [
+                'journey_profile_id' => $activeProfile->PK_PERFIS_JORNADA,
+            ])
+            ->assertConflict()
+            ->assertJsonPath('code', 'JOURNEY_IN_PROGRESS');
+
+        $this->actingAs($admin)->withCsrfToken()
+            ->postJson("/api/users/{$user->PK_USUARIO}/journeys", [
+                'journey_profile_id' => $assignedProfile->PK_PERFIS_JORNADA,
+            ])
+            ->assertConflict()
+            ->assertJsonPath('code', 'JOURNEY_IN_PROGRESS');
+
+        $this->actingAs($admin)
+            ->getJson("/api/users/{$user->PK_USUARIO}/journeys?status=pending")
+            ->assertOk()
+            ->assertJsonPath('meta.pagination.total', 1)
+            ->assertJsonPath('data.0.id', $queuedJourneyId)
+            ->assertJsonPath('data.0.started_at', null)
+            ->assertJsonPath('data.0.status', 'pending')
+            ->assertJsonPath('meta.metrics_summary.total_journeys', 2)
+            ->assertJsonPath('meta.metrics_summary.ongoing_journeys', 1);
+    }
+
+    public function test_it_blocks_own_journey_start_when_an_assigned_journey_is_pending(): void
+    {
+        $user = $this->activeUser('Maria Silva', 2);
+        $profile = $this->journeyProfile('Seguranca');
+        Journey::query()->create([
+            'FK_USUARIO' => $user->PK_USUARIO,
+            'FK_PERFIS_JORNADA' => $profile->PK_PERFIS_JORNADA,
+            'TP_JORNADA_ATRIBUIDA' => Journey::ATTRIBUTION_ADMIN,
+            'DH_CRIADO_EM' => '2026-08-01 09:00:00',
+            'DH_INICIO' => null,
+            'DH_FIM' => null,
+        ]);
+
+        $this->actingAs($user)->withCsrfToken()
+            ->postJson("/api/users/{$user->PK_USUARIO}/journeys", [
+                'journey_profile_id' => $profile->PK_PERFIS_JORNADA,
+            ])
+            ->assertConflict()
+            ->assertJsonPath('code', 'JOURNEY_IN_PROGRESS');
+
         $this->assertDatabaseCount('TB_JORNADA', 1);
     }
 

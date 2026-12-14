@@ -155,7 +155,9 @@ class UserJourneyController
 
         return ApiResponse::success(
             data: (new JourneyListResource($journey))->resolve(),
-            message: 'Jornada iniciada com sucesso.',
+            message: $journey->isPending()
+                ? 'Jornada atribuida para inicio posterior com sucesso.'
+                : 'Jornada iniciada com sucesso.',
             status: Response::HTTP_CREATED,
         );
     }
