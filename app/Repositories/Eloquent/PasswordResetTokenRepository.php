@@ -37,4 +37,13 @@ class PasswordResetTokenRepository implements PasswordResetTokenRepositoryInterf
         $table = (string) config('auth.passwords.users.table');
         DB::table($table)->where('email', $email)->delete();
     }
+
+    public function deleteIfMatches(string $email, string $hashedToken): void
+    {
+        $table = (string) config('auth.passwords.users.table');
+        DB::table($table)
+            ->where('email', $email)
+            ->where('token', $hashedToken)
+            ->delete();
+    }
 }
