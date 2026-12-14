@@ -183,20 +183,11 @@ class JourneyService
             return false;
         }
 
-        if ($this->isOwnOrLegacyJourney($ongoingJourney)) {
+        if ((int) $ongoingJourney->TP_JORNADA_ATRIBUIDA === Journey::ATTRIBUTION_SELF) {
             return true;
         }
 
         throw new OngoingJourneyExistsException;
-    }
-
-    private function isOwnOrLegacyJourney(Journey $journey): bool
-    {
-        if ((int) $journey->TP_JORNADA_ATRIBUIDA === Journey::ATTRIBUTION_SELF) {
-            return true;
-        }
-
-        return $journey->TP_JORNADA_ATRIBUIDA === null && $journey->FK_USUARIO_ATRIBUIU === null;
     }
 
     public function selectInitialJourneyProfile(Usuario $authenticatedUser, int $journeyProfileId): Usuario

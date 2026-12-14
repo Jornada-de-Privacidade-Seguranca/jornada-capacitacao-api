@@ -391,6 +391,29 @@ class UserJourneyCreateTest extends TestCase
             ->assertJsonPath('meta.metrics_summary.ongoing_journeys', 1);
     }
 
+    public function test_administrator_cannot_queue_a_journey_behind_an_active_journey_with_unknown_origin(): void
+    {
+        $admin = $this->activeUser('Admin Sistema', 1);
+        $user = $this->activeUser('Maria Silva', 2);
+        $activeProfile = $this->journeyProfile('Privacidade');
+        $assignedProfile = $this->journeyProfile('Seguranca');
+        $activeJourney = $this->journey($user, $activeProfile, '2026-08-01 09:00:00');
+
+        $this->actingAs($admin)->withCsrfToken()
+            ->postJson("/api/users/{$user->PK_USUARIO}/journeys", [
+                'journey_profile_id' => $assignedProfile->PK_PERFIS_JORNADA,
+            ])
+            ->assertConflict()
+            ->assertJsonPath('code', 'JOURNEY_IN_PROGRESS');
+
+        $this->assertDatabaseHas('TB_JORNADA', [
+            'PK_JORNADA' => $activeJourney->PK_JORNADA,
+            'TP_JORNADA_ATRIBUIDA' => null,
+            'DH_INICIO' => '2026-08-01 09:00:00',
+        ]);
+        $this->assertDatabaseCount('TB_JORNADA', 1);
+    }
+
     public function test_it_blocks_own_journey_start_when_an_assigned_journey_is_pending(): void
     {
         $user = $this->activeUser('Maria Silva', 2);
