@@ -13,10 +13,12 @@ use Illuminate\Database\QueryException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use RuntimeException;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
+use Throwable;
 
 class UserInvitationService
 {
@@ -92,7 +94,18 @@ class UserInvitationService
             ]);
 
         $expiresInMinutes = (int) config('auth.passwords.users.expire', 60);
-        Mail::to($email)->send(new UserInvitationMail($email, $invitationUrl, $expiresInMinutes));
+        try {
+            Mail::to($email)->send(new UserInvitationMail($email, $invitationUrl, $expiresInMinutes));
+        } catch (Throwable $exception) {
+            Log::error('Invitation email delivery failed.', [
+                'mailer' => $mailer,
+                'transport' => config("mail.mailers.{$mailer}.transport"),
+                'exception_class' => $exception::class,
+                'exception_code' => $exception->getCode(),
+            ]);
+
+            throw $exception;
+        }
 
         return $user;
     }
