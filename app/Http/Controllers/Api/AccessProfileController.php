@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Exceptions\AdministratorProfileChangeForbiddenException;
 use App\Exceptions\LastAdministratorRequiredException;
 use App\Exceptions\SelfAccountOperationNotAllowedException;
 use App\Http\Controllers\Api\Concerns\ParsesUserIdentifier;
@@ -67,6 +68,12 @@ class AccessProfileController
                 message: 'O sistema deve manter ao menos um administrador ativo.',
                 status: Response::HTTP_CONFLICT,
                 code: 'LAST_ADMIN_REQUIRED',
+            );
+        } catch (AdministratorProfileChangeForbiddenException) {
+            return ApiResponse::error(
+                message: 'O perfil de um administrador ativo nao pode ser rebaixado.',
+                status: Response::HTTP_CONFLICT,
+                code: 'ADMIN_PROFILE_CHANGE_FORBIDDEN',
             );
         } catch (Throwable) {
             return ApiResponse::error(

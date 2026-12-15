@@ -71,6 +71,65 @@ class UserAccessProfileManagementTest extends TestCase
             ->assertJsonPath('data.0.id', $target->PK_USUARIO);
     }
 
+    public function test_users_listing_and_detail_expose_registration_number_and_completed_journeys_count(): void
+    {
+        $admin = $this->createUser('Admin Sistema', 'admin.contagem@example.com', ProfileType::ADMIN_ID, 'TI', 1, 'MAT-010');
+        $user = $this->createUser('Bruno Contagem', 'bruno.contagem@example.com', ProfileType::USER_ID, 'RH', 1, 'MAT-011');
+
+        $domain = KnowledgeDomain::create(['NO_DOMINIO_CONHECIMENTO_PT' => 'Privacidade']);
+        $profile = JourneyProfile::create([
+            'FK_DOMINIO_CONHECIMENTO' => $domain->PK_DOMINIO_CONHECIMENTO,
+            'NO_PERFIS_PT' => 'DPO',
+        ]);
+
+        // Duas finalizadas, uma em andamento e uma finalizada/cancelada: so as finalizadas contam
+        foreach ([
+            ['DH_FIM' => '2026-11-02 10:00:00', 'DH_CANCELADA_EM' => null],
+            ['DH_FIM' => '2026-11-03 10:00:00', 'DH_CANCELADA_EM' => null],
+            ['DH_FIM' => null, 'DH_CANCELADA_EM' => null],
+            ['DH_FIM' => '2026-11-05 10:00:00', 'DH_CANCELADA_EM' => '2026-11-04 10:00:00'],
+        ] as $dates) {
+            Journey::create([
+                'FK_USUARIO' => $user->PK_USUARIO,
+                'FK_PERFIS_JORNADA' => $profile->PK_PERFIS_JORNADA,
+                'DH_CRIADO_EM' => '2026-11-01 10:00:00',
+                ...$dates,
+            ]);
+        }
+
+        $this->actingAs($admin)
+            ->getJson('/api/users?search=bruno')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.registration_number', 'MAT-011')
+            ->assertJsonPath('data.0.completed_journeys_count', 2);
+
+        $this->actingAs($admin)
+            ->getJson('/api/users?search=admin.contagem')
+            ->assertOk()
+            ->assertJsonPath('data.0.completed_journeys_count', 0);
+
+        $this->actingAs($admin)
+            ->getJson("/api/users/{$user->PK_USUARIO}")
+            ->assertOk()
+            ->assertJsonPath('data.registration_number', 'MAT-011')
+            ->assertJsonPath('data.completed_journeys_count', 2);
+
+        $this->actingAs($admin)
+            ->withCsrfToken()
+            ->patchJson("/api/users/{$user->PK_USUARIO}", ['department' => 'Juridico'])
+            ->assertOk()
+            ->assertJsonPath('data.department', 'Juridico')
+            ->assertJsonPath('data.completed_journeys_count', 2);
+
+        $this->actingAs($admin)
+            ->withCsrfToken()
+            ->putJson("/api/users/{$user->PK_USUARIO}/access-profile", ['profile_type_id' => 2])
+            ->assertOk()
+            ->assertJsonPath('data.access_profile.id', 2)
+            ->assertJsonPath('data.completed_journeys_count', 2);
+    }
+
     public function test_show_and_update_user_details_with_unique_email_validation(): void
     {
         $admin = $this->createUser('Admin Sistema', 'admin.edit@example.com', ProfileType::ADMIN_ID, 'TI', 1, 'MAT-100');
@@ -192,36 +251,28 @@ class UserAccessProfileManagementTest extends TestCase
             ->assertJsonPath('data.1.previous_profile.id', ProfileType::USER_ID)
             ->assertJsonPath('data.1.new_profile.id', 2);
 
-        // Se outro admin existir, pode rebaixar o primeiro; quando restar apenas 1 admin ativo, bloqueia
-        // Primeiro desativamos todos os demais admins seedados pela migration para isolar o teste
-        Usuario::query()
-            ->where('FK_TIPO_PERFIL', ProfileType::ADMIN_ID)
-            ->whereNotIn('PK_USUARIO', [$admin1->PK_USUARIO, $target->PK_USUARIO])
-            ->update(['ST_ATIVO' => 0]);
+        // Alteracoes de perfil de contas que nao sao administradoras continuam permitidas.
+        $manager = $this->createUser('Gestor Para Rebaixar', 'gestor.rebaixar@example.com', 2, 'TI', 1);
 
         $this->actingAs($admin1)
             ->withCsrfToken()
-            ->putJson("/api/users/{$target->PK_USUARIO}/access-profile", [
+            ->putJson("/api/users/{$manager->PK_USUARIO}/access-profile", [
                 'profile_type_id' => ProfileType::USER_ID,
             ])
-            ->assertOk();
+            ->assertOk()
+            ->assertJsonPath('data.access_profile.id', ProfileType::USER_ID);
 
-        // Agora $admin1 e o ultimo admin ativo; $target nao pode mais (virou comum), entao criamos $admin2 temporario
-        $admin2 = $this->createUser('Admin Dois', 'admin2@example.com', ProfileType::ADMIN_ID, 'TI', 1);
-        $this->actingAs($admin2)
-            ->withCsrfToken()
-            ->putJson("/api/users/{$admin1->PK_USUARIO}/access-profile", [
-                'profile_type_id' => ProfileType::USER_ID,
-            ])
-            ->assertOk();
+        $this->assertDatabaseHas('TB_USUARIO', [
+            'PK_USUARIO' => $manager->PK_USUARIO,
+            'FK_TIPO_PERFIL' => ProfileType::USER_ID,
+        ]);
 
-        // Agora $admin2 e o ultimo admin ativo; $admin1 (com perfil comum) ja nao tem permissao, entao usamos outro usuario com users.change_profile?
-        // Ou re-testamos com um perfil/usuario: apenas garantindo que outro admin $admin3 promove e rebaixa:
-        $admin1->update(['FK_TIPO_PERFIL' => ProfileType::ADMIN_ID]);
-        // Simula cenario onde $admin2 e o unico admin ativo tentando ser rebaixado por um gestor que recebeu users.change_profile
-        $admin1->update(['ST_ATIVO' => 0]);
+        // Isola admin1 como ultimo administrador ativo para preservar essa regra existente.
+        Usuario::query()
+            ->where('FK_TIPO_PERFIL', ProfileType::ADMIN_ID)
+            ->where('PK_USUARIO', '!=', $admin1->PK_USUARIO)
+            ->update(['ST_ATIVO' => 0]);
 
-        // Rebaixa $admin2 usando um usuario com profile_type_id = 1? Nao, usamos um perfil com users.change_profile (ex: admin1 inativo nao autentica, entao criamos perfil customizado com users.change_profile)
         $customProfile = ProfileType::create(['NO_TIPO_PERFIL' => 'Auditor Perfis']);
         $permissionId = Permission::query()->where('NO_PERMISSOES', 'users.change_profile')->value('PK_PERMISSOES');
         $customProfile->permissions()->attach($permissionId);
@@ -229,11 +280,57 @@ class UserAccessProfileManagementTest extends TestCase
 
         $this->actingAs($delegatedUser)
             ->withCsrfToken()
-            ->putJson("/api/users/{$admin2->PK_USUARIO}/access-profile", [
+            ->putJson("/api/users/{$admin1->PK_USUARIO}/access-profile", [
                 'profile_type_id' => ProfileType::USER_ID,
             ])
             ->assertConflict()
             ->assertJsonPath('code', 'LAST_ADMIN_REQUIRED');
+    }
+
+    public function test_active_administrator_cannot_be_demoted_directly_or_in_stages(): void
+    {
+        $admin = $this->createUser('Admin Solicitante', 'admin.solicitante@example.com', ProfileType::ADMIN_ID, 'TI', 1);
+        $target = $this->createUser('Admin Protegido', 'admin.protegido@example.com', ProfileType::ADMIN_ID, 'TI', 1);
+
+        $this->actingAs($admin)
+            ->withCsrfToken()
+            ->putJson("/api/users/{$target->PK_USUARIO}/access-profile", [
+                'profile_type_id' => ProfileType::USER_ID,
+            ])
+            ->assertConflict()
+            ->assertJsonPath('success', false)
+            ->assertJsonPath('code', 'ADMIN_PROFILE_CHANGE_FORBIDDEN');
+
+        $this->assertDatabaseHas('TB_USUARIO', [
+            'PK_USUARIO' => $target->PK_USUARIO,
+            'FK_TIPO_PERFIL' => ProfileType::ADMIN_ID,
+        ]);
+
+        $this->actingAs($admin)
+            ->withCsrfToken()
+            ->putJson("/api/users/{$target->PK_USUARIO}/access-profile", [
+                'profile_type_id' => 2,
+            ])
+            ->assertConflict()
+            ->assertJsonPath('code', 'ADMIN_PROFILE_CHANGE_FORBIDDEN');
+
+        // A primeira etapa foi recusada no servidor, impedindo o segundo passo para Usuario.
+        $this->actingAs($admin)
+            ->withCsrfToken()
+            ->putJson("/api/users/{$target->PK_USUARIO}/access-profile", [
+                'profile_type_id' => ProfileType::USER_ID,
+            ])
+            ->assertConflict()
+            ->assertJsonPath('code', 'ADMIN_PROFILE_CHANGE_FORBIDDEN');
+
+        $this->assertDatabaseHas('TB_USUARIO', [
+            'PK_USUARIO' => $target->PK_USUARIO,
+            'FK_TIPO_PERFIL' => ProfileType::ADMIN_ID,
+        ]);
+        $this->assertSame(
+            0,
+            ProfileTypeChange::query()->where('FK_USUARIO_ALTERADO', $target->PK_USUARIO)->count(),
+        );
     }
 
     public function test_soft_delete_hides_user_blocks_login_preserves_journeys_and_enforces_last_admin(): void
