@@ -21,6 +21,7 @@ class JourneyListResource extends JsonResource
     {
         $isCompleted = $this->DH_FIM !== null;
         $isCancelled = $this->DH_CANCELADA_EM !== null;
+        $isPending = $this->isPending();
 
         return [
             'id' => $this->PK_JORNADA,
@@ -38,12 +39,12 @@ class JourneyListResource extends JsonResource
                     'name_en' => $this->journeyProfile?->knowledgeDomain?->NO_DOMINIO_CONHECIMENTO_EN,
                 ],
             ],
-            'started_at' => $this->DH_CRIADO_EM?->format('Y-m-d H:i:s'),
+            'started_at' => $this->DH_INICIO?->format('Y-m-d H:i:s'),
             'finished_at' => $this->DH_FIM?->format('Y-m-d H:i:s'),
             'cancelled_at' => $this->DH_CANCELADA_EM?->format('Y-m-d H:i:s'),
             'origin' => $this->origin,
             'assigned_by' => $this->assignedBySummary(),
-            'status' => $isCancelled ? 'cancelled' : ($isCompleted ? 'completed' : 'ongoing'),
+            'status' => $isCancelled ? 'cancelled' : ($isCompleted ? 'completed' : ($isPending ? 'pending' : 'ongoing')),
             'is_completed' => $isCompleted,
             'is_cancelled' => $isCancelled,
             'score' => $this->NU_PONTUACAO_TOTAL,
