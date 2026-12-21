@@ -235,6 +235,28 @@ class UserPasswordResetTest extends TestCase
             ->assertJsonValidationErrors(['token', 'password']);
     }
 
+    public function test_unknown_and_inactive_accounts_do_not_trigger_token_hashing(): void
+    {
+        $this->user('Conta desativada', 'inactive@example.com', 'SenhaSegura123', 0);
+        Hash::shouldReceive('make')->never();
+
+        $this->postJson('/api/auth/password-reset/request', ['email' => 'unknown@example.com'])->assertOk();
+        $this->postJson('/api/auth/password-reset/request', ['email' => 'inactive@example.com'])->assertOk();
+    }
+
+    public function test_password_reset_requests_are_limited_per_ip_across_different_emails(): void
+    {
+        for ($attempt = 0; $attempt < 10; $attempt++) {
+            $this->fromIp('203.0.113.43')->postJson('/api/auth/password-reset/request', [
+                'email' => "unknown{$attempt}@example.com",
+            ])->assertOk();
+        }
+
+        $this->fromIp('203.0.113.43')->postJson('/api/auth/password-reset/request', [
+            'email' => 'another@example.com',
+        ])->assertTooManyRequests()->assertJsonPath('code', 'TOO_MANY_ATTEMPTS');
+    }
+
     public function test_fourth_password_reset_request_in_one_minute_is_rate_limited(): void
     {
         for ($attempt = 0; $attempt < 3; $attempt++) {

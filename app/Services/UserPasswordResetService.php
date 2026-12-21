@@ -25,6 +25,7 @@ class UserPasswordResetService
     public function sendResetLink(string $email): void
     {
         $email = mb_strtolower(trim($email));
+        $token = null;
         $hashedToken = null;
         $mailer = (string) config('mail.default');
         $transport = config("mail.mailers.{$mailer}.transport");
@@ -39,15 +40,15 @@ class UserPasswordResetService
                 return;
             }
 
-            $token = Str::random(64);
-            $hashedToken = Hash::make($token);
-            $eligible = DB::transaction(function () use ($email, $hashedToken): bool {
+            $eligible = DB::transaction(function () use ($email, &$token, &$hashedToken): bool {
                 $user = $this->userRepository->findByEmailForUpdate($email);
 
                 if ($user === null || (int) $user->ST_ATIVO !== 1 || $user->DS_SENHA === null) {
                     return false;
                 }
 
+                $token = Str::random(64);
+                $hashedToken = Hash::make($token);
                 $this->tokenRepository->replace($email, $hashedToken);
 
                 return true;
