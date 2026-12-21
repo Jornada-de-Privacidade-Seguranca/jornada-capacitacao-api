@@ -21,7 +21,7 @@ class DashboardJourneyResource extends JsonResource
             'user_id' => $this->FK_USUARIO,
             'journey_profile_id' => $this->FK_PERFIS_JORNADA,
             'status' => $this->DH_FIM === null ? 'in_progress' : 'completed',
-            'started_at' => $this->DH_CRIADO_EM?->format('Y-m-d H:i:s'),
+            'started_at' => $this->DH_INICIO?->format('Y-m-d H:i:s'),
             'finished_at' => $this->DH_FIM?->format('Y-m-d H:i:s'),
             'origin' => $this->origin,
             'assigned_by' => $this->assignedBySummary(),

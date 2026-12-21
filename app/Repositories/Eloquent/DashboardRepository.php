@@ -12,6 +12,7 @@ class DashboardRepository implements DashboardRepositoryInterface
     public function findUnfinishedJourney(int $userId): ?Journey
     {
         return $this->baseJourneyQuery($userId)
+            ->whereNotNull('DH_INICIO')
             ->whereNull('DH_FIM')
             ->whereNull('DH_CANCELADA_EM')
             ->first();

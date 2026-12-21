@@ -74,6 +74,50 @@ class JourneyCancellationTest extends TestCase
         ]);
     }
 
+    public function test_cancelling_an_active_own_journey_promotes_its_queued_assignment(): void
+    {
+        $admin = $this->activeUser('Admin Sistema', 1);
+        $user = $this->activeUser('Maria Silva', 2);
+        $activeProfile = $this->journeyProfile('Privacidade');
+        $assignedProfile = $this->journeyProfile('Seguranca');
+        $activeJourney = $this->journey($user, $activeProfile, Journey::ATTRIBUTION_SELF);
+        $queuedJourney = Journey::query()->create([
+            'FK_USUARIO' => $user->PK_USUARIO,
+            'FK_USUARIO_ATRIBUIU' => $admin->PK_USUARIO,
+            'FK_PERFIS_JORNADA' => $assignedProfile->PK_PERFIS_JORNADA,
+            'TP_JORNADA_ATRIBUIDA' => Journey::ATTRIBUTION_ADMIN,
+            'DH_CRIADO_EM' => '2026-11-10 09:30:00',
+            'DH_INICIO' => null,
+            'DH_FIM' => null,
+        ]);
+
+        $response = $this->actingAs($user)->withCsrfToken()
+            ->postJson("/api/journeys/{$activeJourney->PK_JORNADA}/cancel")
+            ->assertOk()
+            ->assertJsonPath('data.status', 'cancelled');
+
+        $cancelledAt = $response->json('data.cancelled_at');
+
+        $this->assertDatabaseHas('TB_JORNADA', [
+            'PK_JORNADA' => $queuedJourney->PK_JORNADA,
+            'DH_INICIO' => $cancelledAt,
+            'DH_FIM' => null,
+            'DH_CANCELADA_EM' => null,
+        ]);
+
+        $this->actingAs($user)
+            ->getJson('/api/journeys/current/competencies')
+            ->assertOk()
+            ->assertJsonPath('data.journey_id', $queuedJourney->PK_JORNADA);
+
+        $this->actingAs($user)->withCsrfToken()
+            ->postJson("/api/users/{$user->PK_USUARIO}/journeys", [
+                'journey_profile_id' => $activeProfile->PK_PERFIS_JORNADA,
+            ])
+            ->assertConflict()
+            ->assertJsonPath('code', 'JOURNEY_IN_PROGRESS');
+    }
+
     public function test_owner_cannot_cancel_a_journey_assigned_by_an_administrator(): void
     {
         $user = $this->activeUser('Maria Silva', 2);
