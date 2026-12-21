@@ -43,6 +43,8 @@ class UserInvitationService
 
         $mailer = (string) config('mail.default');
         if (config("mail.mailers.{$mailer}.transport") === 'log') {
+            Log::error('Invitation email delivery skipped: log mailer configured.', ['mailer' => $mailer]);
+
             throw new RuntimeException('Invitation links cannot be sent through the log mailer.');
         }
 

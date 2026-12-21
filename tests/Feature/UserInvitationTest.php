@@ -406,6 +406,9 @@ class UserInvitationTest extends TestCase
             'mail.default' => 'log',
             'mail.mailers.log.transport' => 'log',
         ]);
+        Log::shouldReceive('error')
+            ->once()
+            ->with('Invitation email delivery skipped: log mailer configured.', ['mailer' => 'log']);
 
         $this->actingAs($admin)
             ->postJsonWithCsrf('/api/admin/user-invitations', ['email' => 'new.user@example.com'])
