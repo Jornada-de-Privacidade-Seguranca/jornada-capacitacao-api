@@ -1881,6 +1881,7 @@ paths:
             enum:
               - completed
               - ongoing
+              - pending
               - cancelled
           example: ongoing
         - name: journey_profile_id
@@ -2075,7 +2076,7 @@ paths:
                     message: Validation error.
                     errors:
                       status:
-                        - A situacao da jornada deve ser completed ou ongoing.
+                        - A situacao da jornada deve ser completed, ongoing, pending ou cancelled.
                       started_from:
                         - A data inicial minima deve estar no formato Y-m-d.
                     code: VALIDATION_ERROR
@@ -2096,7 +2097,7 @@ paths:
       tags:
         - Journeys
       summary: Inicia uma nova jornada para um usuario
-      description: Registra uma jornada para o usuario informado. A primeira jornada exige o perfil de jornada selecionado na conta; contas com historico de jornadas podem iniciar outros perfis sem selecao previa. O usuario pode ter no maximo uma jornada em andamento, independentemente do perfil. Usuarios comuns so podem iniciar jornadas para si mesmos; administradores podem iniciar jornadas para qualquer usuario. Dados gerais (experiencia profissional, atuacao de perfil, proficiencia em ingles), cursos, certificacoes e competencias sao preenchidos depois, em etapas proprias (ver PATCH /journeys/{journey}/answers, POST /journeys/{journey}/courses, POST /journeys/{journey}/certifications e POST /journeys/{journey}/competencies). Para testar no Swagger local, faca login antes em /auth/login usando o token retornado por /auth/csrf-token; nao cole manualmente o cookie no botao Authorize.
+      description: Registra uma jornada para o usuario informado. A primeira jornada exige o perfil de jornada selecionado na conta; contas com historico de jornadas podem iniciar outros perfis sem selecao previa. O usuario pode ter no maximo uma jornada em andamento, independentemente do perfil. Administradores e gestores com journeys.assign podem atribuir uma jornada enquanto o usuario conclui uma jornada iniciada por ele; ela fica pendente e se torna a proxima obrigatoria quando a jornada atual for finalizada. Uma jornada atribuida pendente ou em andamento bloqueia novo inicio proprio e outra atribuicao. Usuarios comuns so podem iniciar jornadas para si mesmos. Dados gerais (experiencia profissional, atuacao de perfil, proficiencia em ingles), cursos, certificacoes e competencias sao preenchidos depois, em etapas proprias (ver PATCH /journeys/{journey}/answers, POST /journeys/{journey}/courses, POST /journeys/{journey}/certifications e POST /journeys/{journey}/competencies). Para testar no Swagger local, faca login antes em /auth/login usando o token retornado por /auth/csrf-token; nao cole manualmente o cookie no botao Authorize.
       operationId: createUserJourney
       security:
         - sessionAuth: []
@@ -2115,7 +2116,7 @@ paths:
                   journey_profile_id: 1
       responses:
         "201":
-          description: Jornada iniciada com sucesso
+          description: Jornada iniciada ou atribuida para inicio posterior com sucesso
           content:
             application/json:
               schema:
@@ -2151,6 +2152,40 @@ paths:
                         professional_certifications_count: 0
                       detail:
                         journey_id: 10
+                        user_id: 2
+                queuedAssignment:
+                  value:
+                    success: true
+                    message: Jornada atribuida para inicio posterior com sucesso.
+                    data:
+                      id: 11
+                      user_id: 2
+                      user_name: Maria Silva
+                      journey_profile:
+                        id: 2
+                        name_pt: Seguranca
+                        name_en: Security
+                        description_pt: Seguranca da Informacao
+                        description_en: Information Security
+                        knowledge_domain:
+                          id: 2
+                          name_pt: Seguranca
+                          name_en: Security
+                      started_at: null
+                      finished_at: null
+                      cancelled_at: null
+                      origin: assigned
+                      assigned_by:
+                        id: 1
+                        name: Admin Sistema
+                      status: pending
+                      is_completed: false
+                      is_cancelled: false
+                      summary:
+                        acquired_knowledges_count: 0
+                        professional_certifications_count: 0
+                      detail:
+                        journey_id: 11
                         user_id: 2
         "401":
           $ref: "#/components/responses/Unauthenticated"
@@ -2803,7 +2838,9 @@ paths:
         finalizadas antes desta regra mantem a pontuacao calculada com a formula
         anterior, sem recalculo. A pontuacao e interna e nao e retornada por este
         endpoint. Uma nova chamada quando a jornada mais recente ja esta
-        finalizada retorna conflito.
+        finalizada retorna conflito. Se houver uma jornada atribuida pendente,
+        ela inicia no mesmo momento em que a jornada atual e concluida e passa a
+        ser a proxima jornada obrigatoria do usuario.
       operationId: finalizeCurrentJourney
       security:
         - sessionAuth: []
@@ -2889,7 +2926,7 @@ paths:
       tags:
         - Journeys
       summary: Cancela uma jornada em andamento
-      description: Cancela uma jornada em andamento criada pelo proprio titular (origem self_started) ou uma jornada atribuida (origem assigned) quando solicitada pelo mesmo usuario que a atribuiu e que ainda possua a permissao journeys.assign. O titular nao pode cancelar jornada atribuida; outros administradores/gestores que nao realizaram a atribuicao recebem 403; jornadas atribuidas legadas sem registro de autor recebem 409 JOURNEY_CANCELLATION_NOT_ALLOWED. O cancelamento fica registrado em cancelled_at e nao preenche finished_at. Requer sessao autenticada e token CSRF.
+      description: Cancela uma jornada em andamento criada pelo proprio titular (origem self_started) ou uma jornada atribuida (origem assigned) quando solicitada pelo mesmo usuario que a atribuiu e que ainda possua a permissao journeys.assign. O titular nao pode cancelar jornada atribuida; outros administradores/gestores que nao realizaram a atribuicao recebem 403; jornadas atribuidas legadas sem registro de autor recebem 409 JOURNEY_CANCELLATION_NOT_ALLOWED. O cancelamento fica registrado em cancelled_at e nao preenche finished_at. Se o titular cancelar a jornada propria que estava ativa e houver uma atribuida pendente, a atribuida inicia no mesmo instante. Requer sessao autenticada e token CSRF.
       operationId: cancelJourney
       security:
         - sessionAuth: []
@@ -5797,6 +5834,7 @@ components:
           type:
             - string
             - "null"
+          description: Data do inicio efetivo; null enquanto a jornada atribuida aguarda a anterior.
           example: "2026-07-23 16:30:00"
         finished_at:
           type:
@@ -5831,6 +5869,7 @@ components:
           enum:
             - completed
             - ongoing
+            - pending
             - cancelled
           example: ongoing
         is_completed:
@@ -6071,6 +6110,7 @@ components:
           type:
             - string
             - "null"
+          description: Data do inicio efetivo; null enquanto a jornada atribuida aguarda a anterior.
           example: "2026-07-23 16:30:00"
         finished_at:
           type:
@@ -6105,6 +6145,7 @@ components:
           enum:
             - completed
             - ongoing
+            - pending
             - cancelled
           example: ongoing
         is_completed:

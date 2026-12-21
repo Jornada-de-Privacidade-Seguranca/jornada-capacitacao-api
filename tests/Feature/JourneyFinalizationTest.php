@@ -73,6 +73,49 @@ class JourneyFinalizationTest extends TestCase
         $this->assertDatabaseCount('RL_CERTIFICACAO_JORNADA', 0);
     }
 
+    public function test_finalizing_current_journey_starts_the_queued_assigned_journey(): void
+    {
+        Carbon::setTestNow('2026-09-28 14:30:00');
+        [$user, $journey] = $this->completedAnswersFixture();
+        $queuedProfile = $this->journeyProfile('Seguranca');
+        $queuedJourney = Journey::query()->create([
+            'FK_USUARIO' => $user->PK_USUARIO,
+            'FK_PERFIS_JORNADA' => $queuedProfile->PK_PERFIS_JORNADA,
+            'TP_JORNADA_ATRIBUIDA' => Journey::ATTRIBUTION_ADMIN,
+            'DH_CRIADO_EM' => '2026-09-28 13:00:00',
+            'DH_INICIO' => null,
+            'DH_FIM' => null,
+        ]);
+
+        $this->actingAs($user)->withCsrfToken()
+            ->postJson('/api/journeys/current/finalize')
+            ->assertOk()
+            ->assertJsonPath('data.journey_id', $journey->PK_JORNADA)
+            ->assertJsonPath('data.status', 'completed');
+
+        $this->assertDatabaseHas('TB_JORNADA', [
+            'PK_JORNADA' => $journey->PK_JORNADA,
+            'DH_FIM' => '2026-09-28 14:30:00',
+        ]);
+        $this->assertDatabaseHas('TB_JORNADA', [
+            'PK_JORNADA' => $queuedJourney->PK_JORNADA,
+            'DH_INICIO' => '2026-09-28 14:30:00',
+            'DH_FIM' => null,
+        ]);
+
+        $this->actingAs($user)
+            ->getJson('/api/journeys/current/competencies')
+            ->assertOk()
+            ->assertJsonPath('data.journey_id', $queuedJourney->PK_JORNADA);
+
+        $this->actingAs($user)
+            ->getJson("/api/users/{$user->PK_USUARIO}/journeys?status=ongoing")
+            ->assertOk()
+            ->assertJsonPath('meta.pagination.total', 1)
+            ->assertJsonPath('data.0.id', $queuedJourney->PK_JORNADA)
+            ->assertJsonPath('data.0.status', 'ongoing');
+    }
+
     public function test_it_persists_normalized_scores_for_each_result_category(): void
     {
         [$user, $journey] = $this->completedAnswersFixture();

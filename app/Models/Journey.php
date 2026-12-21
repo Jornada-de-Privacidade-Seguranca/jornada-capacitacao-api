@@ -28,6 +28,7 @@ class Journey extends JornadaModel
         'TP_JORNADA_ATRIBUIDA',
         'JS_SCORE_BREAKDOWN',
         'DH_CRIADO_EM',
+        'DH_INICIO',
         'DH_FIM',
         'DH_CANCELADA_EM',
     ];
@@ -37,9 +38,26 @@ class Journey extends JornadaModel
         'TP_JORNADA_ATRIBUIDA' => 'integer',
         'JS_SCORE_BREAKDOWN' => 'array',
         'DH_CRIADO_EM' => 'datetime',
+        'DH_INICIO' => 'datetime',
         'DH_FIM' => 'datetime',
         'DH_CANCELADA_EM' => 'datetime',
     ];
+
+    protected static function booted(): void
+    {
+        static::creating(function (Journey $journey): void {
+            if (! array_key_exists('DH_INICIO', $journey->getAttributes())) {
+                $journey->DH_INICIO = $journey->DH_CRIADO_EM ?? now();
+            }
+        });
+    }
+
+    public function isPending(): bool
+    {
+        return $this->DH_INICIO === null
+            && $this->DH_FIM === null
+            && $this->DH_CANCELADA_EM === null;
+    }
 
     public function getOriginAttribute(): ?string
     {
