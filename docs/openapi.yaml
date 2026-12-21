@@ -882,7 +882,7 @@ paths:
       tags:
         - Auth
       summary: Altera o perfil de acesso de um usuario
-      description: Altera o perfil de acesso e registra a mudanca em TH_ALTERACAO_PERFIS. Nao permite alterar o proprio perfil nem remover o ultimo Administrador ativo (LAST_ADMIN_REQUIRED). Exige permissao users.change_profile e CSRF.
+      description: Altera o perfil de acesso e registra a mudanca em TH_ALTERACAO_PERFIS. Nao permite alterar o proprio perfil, rebaixar um Administrador ativo (ADMIN_PROFILE_CHANGE_FORBIDDEN) nem remover o ultimo Administrador ativo (LAST_ADMIN_REQUIRED). Exige permissao users.change_profile e CSRF.
       operationId: changeUserAccessProfile
       security:
         - sessionAuth: []
@@ -917,7 +917,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/StandardError"
         "409":
-          description: Tentativa de remover o ultimo Administrador ativo (LAST_ADMIN_REQUIRED)
+          description: Rebaixamento de Administrador ativo (ADMIN_PROFILE_CHANGE_FORBIDDEN) ou tentativa de remover o ultimo Administrador ativo (LAST_ADMIN_REQUIRED)
           content:
             application/json:
               schema:
