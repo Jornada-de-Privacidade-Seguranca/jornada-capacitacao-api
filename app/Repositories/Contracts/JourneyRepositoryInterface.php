@@ -46,6 +46,8 @@ interface JourneyRepositoryInterface
 
     public function findOngoingByUserForUpdate(int $userId): ?Journey;
 
+    public function findPendingAssignedByUserForUpdate(int $userId): ?Journey;
+
     /**
      * @param  array<int, int>  $certificationIds
      */

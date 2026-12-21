@@ -42,6 +42,7 @@ class JourneyRepository implements JourneyRepositoryInterface
                 'englishSubcriterion',
             ])
             ->where('FK_USUARIO', $userId)
+            ->whereNotNull('DH_INICIO')
             ->whereNull('DH_FIM')
             ->whereNull('DH_CANCELADA_EM')
             ->orderByDesc('DH_CRIADO_EM')
@@ -82,10 +83,25 @@ class JourneyRepository implements JourneyRepositoryInterface
     {
         return Journey::query()
             ->where('FK_USUARIO', $userId)
+            ->whereNotNull('DH_INICIO')
             ->whereNull('DH_FIM')
             ->whereNull('DH_CANCELADA_EM')
             ->orderByDesc('DH_CRIADO_EM')
             ->orderByDesc('PK_JORNADA');
+    }
+
+    public function findPendingAssignedByUserForUpdate(int $userId): ?Journey
+    {
+        return Journey::query()
+            ->where('FK_USUARIO', $userId)
+            ->where('TP_JORNADA_ATRIBUIDA', Journey::ATTRIBUTION_ADMIN)
+            ->whereNull('DH_INICIO')
+            ->whereNull('DH_FIM')
+            ->whereNull('DH_CANCELADA_EM')
+            ->orderBy('DH_CRIADO_EM')
+            ->orderBy('PK_JORNADA')
+            ->lockForUpdate()
+            ->first();
     }
 
     public function findLatestByUserForUpdate(int $userId): ?Journey
@@ -93,6 +109,7 @@ class JourneyRepository implements JourneyRepositoryInterface
         return Journey::query()
             ->with(self::DETAILED_RELATIONS)
             ->where('FK_USUARIO', $userId)
+            ->whereNotNull('DH_INICIO')
             ->whereNull('DH_CANCELADA_EM')
             ->orderByDesc('DH_CRIADO_EM')
             ->orderByDesc('PK_JORNADA')
@@ -135,11 +152,11 @@ class JourneyRepository implements JourneyRepositoryInterface
         $this->applySearchFilters($query, $filters);
 
         if (isset($filters['started_from'])) {
-            $query->whereDate('DH_CRIADO_EM', '>=', $filters['started_from']);
+            $query->whereDate('DH_INICIO', '>=', $filters['started_from']);
         }
 
         if (isset($filters['started_to'])) {
-            $query->whereDate('DH_CRIADO_EM', '<=', $filters['started_to']);
+            $query->whereDate('DH_INICIO', '<=', $filters['started_to']);
         }
 
         if (isset($filters['ended_from'])) {
@@ -160,7 +177,8 @@ class JourneyRepository implements JourneyRepositoryInterface
     {
         match ($status) {
             'completed' => $query->whereNotNull('DH_FIM')->whereNull('DH_CANCELADA_EM'),
-            'ongoing' => $query->whereNull('DH_FIM')->whereNull('DH_CANCELADA_EM'),
+            'ongoing' => $query->whereNotNull('DH_INICIO')->whereNull('DH_FIM')->whereNull('DH_CANCELADA_EM'),
+            'pending' => $query->whereNull('DH_INICIO')->whereNull('DH_FIM')->whereNull('DH_CANCELADA_EM'),
             'cancelled' => $query->whereNotNull('DH_CANCELADA_EM'),
             default => null,
         };
@@ -196,6 +214,7 @@ class JourneyRepository implements JourneyRepositoryInterface
     {
         return Journey::query()
             ->where('FK_USUARIO', $userId)
+            ->whereNotNull('DH_INICIO')
             ->whereNull('DH_FIM')
             ->whereNull('DH_CANCELADA_EM')
             ->exists();
@@ -316,7 +335,7 @@ class JourneyRepository implements JourneyRepositoryInterface
             ->where('FK_USUARIO', $userId)
             ->selectRaw('COUNT(*) as total_journeys')
             ->selectRaw("SUM(CASE WHEN {$grammar->wrap('DH_FIM')} IS NOT NULL AND {$grammar->wrap('DH_CANCELADA_EM')} IS NULL THEN 1 ELSE 0 END) as completed_journeys")
-            ->selectRaw("SUM(CASE WHEN {$grammar->wrap('DH_FIM')} IS NULL AND {$grammar->wrap('DH_CANCELADA_EM')} IS NULL THEN 1 ELSE 0 END) as ongoing_journeys")
+            ->selectRaw("SUM(CASE WHEN {$grammar->wrap('DH_INICIO')} IS NOT NULL AND {$grammar->wrap('DH_FIM')} IS NULL AND {$grammar->wrap('DH_CANCELADA_EM')} IS NULL THEN 1 ELSE 0 END) as ongoing_journeys")
             ->selectRaw("AVG(CASE WHEN {$grammar->wrap('DH_FIM')} IS NOT NULL AND {$grammar->wrap('DH_CANCELADA_EM')} IS NULL THEN {$grammar->wrap('NU_PONTUACAO_TOTAL')} END) as average_score")
             ->selectRaw("MAX(CASE WHEN {$grammar->wrap('DH_FIM')} IS NOT NULL AND {$grammar->wrap('DH_CANCELADA_EM')} IS NULL THEN {$grammar->wrap('NU_PONTUACAO_TOTAL')} END) as highest_score")
             ->first();
@@ -358,7 +377,7 @@ class JourneyRepository implements JourneyRepositoryInterface
             ->select('TB_PERFIS_JORNADA.FK_DOMINIO_CONHECIMENTO as domain_id')
             ->selectRaw('COUNT(*) as total_journeys')
             ->selectRaw("SUM(CASE WHEN {$grammar->wrap('TB_JORNADA.DH_FIM')} IS NOT NULL AND {$grammar->wrap('TB_JORNADA.DH_CANCELADA_EM')} IS NULL THEN 1 ELSE 0 END) as completed_journeys")
-            ->selectRaw("SUM(CASE WHEN {$grammar->wrap('TB_JORNADA.DH_FIM')} IS NULL AND {$grammar->wrap('TB_JORNADA.DH_CANCELADA_EM')} IS NULL THEN 1 ELSE 0 END) as ongoing_journeys")
+            ->selectRaw("SUM(CASE WHEN {$grammar->wrap('TB_JORNADA.DH_INICIO')} IS NOT NULL AND {$grammar->wrap('TB_JORNADA.DH_FIM')} IS NULL AND {$grammar->wrap('TB_JORNADA.DH_CANCELADA_EM')} IS NULL THEN 1 ELSE 0 END) as ongoing_journeys")
             ->selectRaw("AVG(CASE WHEN {$grammar->wrap('TB_JORNADA.DH_FIM')} IS NOT NULL AND {$grammar->wrap('TB_JORNADA.DH_CANCELADA_EM')} IS NULL THEN {$grammar->wrap('TB_JORNADA.NU_PONTUACAO_TOTAL')} END) as average_score")
             ->selectRaw("MAX(CASE WHEN {$grammar->wrap('TB_JORNADA.DH_FIM')} IS NOT NULL AND {$grammar->wrap('TB_JORNADA.DH_CANCELADA_EM')} IS NULL THEN {$grammar->wrap('TB_JORNADA.NU_PONTUACAO_TOTAL')} END) as highest_score")
             ->get()
