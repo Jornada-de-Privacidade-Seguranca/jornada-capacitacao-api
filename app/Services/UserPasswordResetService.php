@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Mail\UserPasswordResetMail;
 use App\Repositories\Contracts\PasswordResetTokenRepositoryInterface;
+use App\Repositories\Contracts\SessionRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -18,16 +19,23 @@ class UserPasswordResetService
     public function __construct(
         private readonly UserRepositoryInterface $userRepository,
         private readonly PasswordResetTokenRepositoryInterface $tokenRepository,
+        private readonly SessionRepositoryInterface $sessionRepository,
     ) {}
 
     public function sendResetLink(string $email): void
     {
         $email = mb_strtolower(trim($email));
         $hashedToken = null;
+        $mailer = (string) config('mail.default');
+        $transport = config("mail.mailers.{$mailer}.transport");
 
         try {
-            $mailer = (string) config('mail.default');
-            if (config("mail.mailers.{$mailer}.transport") === 'log') {
+            if ($transport === 'log') {
+                Log::warning('Password reset email delivery skipped: log mailer configured.', [
+                    'mailer' => $mailer,
+                    'transport' => $transport,
+                ]);
+
                 return;
             }
 
@@ -36,7 +44,7 @@ class UserPasswordResetService
             $eligible = DB::transaction(function () use ($email, $hashedToken): bool {
                 $user = $this->userRepository->findByEmailForUpdate($email);
 
-                if ($user === null || $user->DS_SENHA === null) {
+                if ($user === null || (int) $user->ST_ATIVO !== 1 || $user->DS_SENHA === null) {
                     return false;
                 }
 
@@ -60,7 +68,7 @@ class UserPasswordResetService
                 resetUrl: $resetUrl,
                 expiresInMinutes: (int) config('auth.passwords.users.expire', 60),
             ));
-        } catch (Throwable) {
+        } catch (Throwable $exception) {
             if ($hashedToken !== null) {
                 try {
                     $this->tokenRepository->deleteIfMatches($email, $hashedToken);
@@ -69,7 +77,12 @@ class UserPasswordResetService
                 }
             }
 
-            Log::warning('Password reset request could not be processed.');
+            Log::warning('Password reset request could not be processed.', [
+                'mailer' => $mailer,
+                'transport' => $transport,
+                'exception_class' => $exception::class,
+                'exception_code' => $exception->getCode(),
+            ]);
         }
     }
 
@@ -82,6 +95,7 @@ class UserPasswordResetService
             $record = $this->tokenRepository->findForUpdate($email);
 
             if ($user === null
+                || (int) $user->ST_ATIVO !== 1
                 || $user->DS_SENHA === null
                 || $record === null
                 || ! $this->isValidTokenRecord($record, $token)) {
@@ -90,6 +104,7 @@ class UserPasswordResetService
 
             $this->userRepository->update($user, ['DS_SENHA' => Hash::make($password)]);
             $this->tokenRepository->delete($email);
+            $this->sessionRepository->deleteByUserId((int) $user->PK_USUARIO);
 
             return true;
         });
