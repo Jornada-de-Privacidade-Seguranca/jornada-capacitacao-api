@@ -4,6 +4,7 @@ namespace App\Repositories\Eloquent;
 
 use App\Repositories\Contracts\SessionRepositoryInterface;
 use Illuminate\Support\Facades\DB;
+use LogicException;
 
 class SessionRepository implements SessionRepositoryInterface
 {
@@ -13,7 +14,13 @@ class SessionRepository implements SessionRepositoryInterface
             return 0;
         }
 
-        return DB::connection(config('session.connection'))
+        $connection = DB::connection(config('session.connection'));
+
+        if ($connection !== DB::connection()) {
+            throw new LogicException('Password reset requires sessions on the default database connection.');
+        }
+
+        return $connection
             ->table((string) config('session.table', 'sessions'))
             ->where('user_id', $userId)
             ->delete();

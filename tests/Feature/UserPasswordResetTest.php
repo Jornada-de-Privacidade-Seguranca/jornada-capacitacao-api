@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Mail\UserPasswordResetMail;
 use App\Models\Usuario;
+use App\Services\UserPasswordResetService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Mail\PendingMail;
 use Illuminate\Support\Facades\Auth;
@@ -11,6 +12,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use LogicException;
 use Mockery;
 use RuntimeException;
 use Tests\TestCase;
@@ -288,6 +290,34 @@ class UserPasswordResetTest extends TestCase
             ->getJson('/api/me')
             ->assertUnauthorized()
             ->assertJsonPath('code', 'UNAUTHENTICATED');
+    }
+
+    public function test_password_reset_rolls_back_when_sessions_use_a_different_connection(): void
+    {
+        $user = $this->user('Maria Silva', 'maria@example.com');
+        $token = 'valid-reset-token';
+        DB::table('password_reset_tokens')->insert([
+            'email' => 'maria@example.com',
+            'token' => Hash::make($token),
+            'created_at' => now(),
+        ]);
+
+        $defaultConnection = (string) config('database.default');
+        config([
+            'database.connections.separate_sessions' => config("database.connections.{$defaultConnection}"),
+            'session.driver' => 'database',
+            'session.connection' => 'separate_sessions',
+        ]);
+
+        try {
+            app(UserPasswordResetService::class)->resetPassword('maria@example.com', $token, 'NovaSenhaSegura123');
+            $this->fail('Expected a cross-connection session reset to be rejected.');
+        } catch (LogicException $exception) {
+            $this->assertSame('Password reset requires sessions on the default database connection.', $exception->getMessage());
+        }
+
+        $this->assertTrue(Hash::check('SenhaSegura123', (string) $user->fresh()->DS_SENHA));
+        $this->assertDatabaseHas('password_reset_tokens', ['email' => 'maria@example.com']);
     }
 
     public function test_password_reset_request_does_not_store_a_token_when_mailer_would_log_it(): void
