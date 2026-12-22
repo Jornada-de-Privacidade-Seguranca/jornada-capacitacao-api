@@ -538,7 +538,14 @@ class JourneyProfileTest extends TestCase
             ->getJson('/api/journey-profiles/'.$profile->PK_PERFIS_JORNADA)
             ->assertOk()
             ->assertJsonPath('data.competencies_count', 4)
-            ->assertJsonPath('data.knowledge_areas_count', 3);
+            ->assertJsonPath('data.knowledge_areas_count', 3)
+            ->assertJsonPath('data.estimated_duration_seconds', 120);
+
+        $emptyProfile = JourneyProfile::factory()->create();
+        $this->actingAs($user)
+            ->getJson('/api/journey-profiles/'.$emptyProfile->PK_PERFIS_JORNADA)
+            ->assertOk()
+            ->assertJsonPath('data.estimated_duration_seconds', 0);
     }
 
     public function test_it_does_not_show_old_mocked_journey_profile_without_real_name(): void

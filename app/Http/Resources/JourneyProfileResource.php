@@ -11,6 +11,8 @@ use Illuminate\Http\Resources\Json\JsonResource;
  */
 class JourneyProfileResource extends JsonResource
 {
+    private const SECONDS_PER_COMPETENCY = 30;
+
     public function toArray(Request $request): array
     {
         return [
@@ -30,6 +32,10 @@ class JourneyProfileResource extends JsonResource
                 $this->lastScore(),
             ),
             'competencies_count' => $this->when(array_key_exists('competencies_count', $this->resource->getAttributes()), (int) $this->resource->getAttribute('competencies_count')),
+            'estimated_duration_seconds' => $this->when(
+                array_key_exists('competencies_count', $this->resource->getAttributes()),
+                fn (): int => (int) $this->resource->getAttribute('competencies_count') * self::SECONDS_PER_COMPETENCY,
+            ),
             'knowledge_areas_count' => $this->when(
                 array_key_exists('knowledge_areas_count', $this->resource->getAttributes()),
                 (int) $this->resource->getAttribute('knowledge_areas_count'),
