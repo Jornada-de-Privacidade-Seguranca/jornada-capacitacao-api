@@ -6,10 +6,13 @@ use App\Mail\UserInvitationMail;
 use App\Models\Usuario;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Mail\PendingMail;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Schema;
+use Mockery;
 use Tests\TestCase;
 
 class UserInvitationTest extends TestCase
@@ -24,6 +27,13 @@ class UserInvitationTest extends TestCase
 
     public function test_administrator_creates_a_pending_common_user_and_emails_a_hashed_one_time_token(): void
     {
+        config([
+            'mail.default' => 'smtp',
+            'mail.mailers.smtp.transport' => 'smtp',
+            'mail.mailers.smtp.host' => 'mailpit',
+            'mail.mailers.smtp.port' => 1025,
+        ]);
+
         $admin = $this->user('Administrator', 'admin@example.com', 1, 1);
 
         $this->actingAs($admin)
@@ -54,7 +64,9 @@ class UserInvitationTest extends TestCase
         $invitationToken = $this->sentInvitationToken();
         $this->assertNotSame('', $invitationToken);
         $this->assertTrue(Hash::check($invitationToken, $record->token));
-        Mail::assertSent(UserInvitationMail::class, fn (UserInvitationMail $mail): bool => $mail->email === 'new.user@example.com');
+        Mail::assertSent(UserInvitationMail::class, fn (UserInvitationMail $mail): bool => $mail->email === 'new.user@example.com'
+            && $mail->expiresInMinutes === 60
+            && parse_url($mail->invitationUrl, PHP_URL_PATH) === '/definir-senha-inicial');
     }
 
     public function test_invitation_authorization_uses_the_users_register_permission(): void
@@ -394,6 +406,9 @@ class UserInvitationTest extends TestCase
             'mail.default' => 'log',
             'mail.mailers.log.transport' => 'log',
         ]);
+        Log::shouldReceive('error')
+            ->once()
+            ->with('Invitation email delivery skipped: log mailer configured.', ['mailer' => 'log']);
 
         $this->actingAs($admin)
             ->postJsonWithCsrf('/api/admin/user-invitations', ['email' => 'new.user@example.com'])
@@ -409,15 +424,43 @@ class UserInvitationTest extends TestCase
     {
         $admin = $this->user('Administrator', 'admin@example.com', 1, 1);
         $mailManager = app('mail.manager');
+        $providerFailure = new \RuntimeException('SMTP rejected credentials for invitation token private-invite-token');
+        $pendingMail = Mockery::mock(PendingMail::class);
+        $loggedContext = null;
+
+        config([
+            'mail.default' => 'smtp',
+            'mail.mailers.smtp.transport' => 'smtp',
+        ]);
+
         Mail::shouldReceive('to')
             ->once()
             ->with('new.user@example.com')
-            ->andThrow(new \RuntimeException('SMTP unavailable'));
+            ->andReturn($pendingMail);
+        $pendingMail->shouldReceive('send')
+            ->once()
+            ->with(Mockery::type(UserInvitationMail::class))
+            ->andThrow($providerFailure);
+        Log::shouldReceive('error')
+            ->once()
+            ->with('Invitation email delivery failed.', Mockery::on(function (array $context) use (&$loggedContext): bool {
+                $loggedContext = $context;
+
+                return true;
+            }));
 
         $this->actingAs($admin)
             ->postJsonWithCsrf('/api/admin/user-invitations', ['email' => 'new.user@example.com'])
             ->assertInternalServerError()
             ->assertJsonPath('code', 'USER_INVITATION_FAILED');
+
+        $this->assertSame([
+            'mailer' => 'smtp',
+            'transport' => 'smtp',
+            'exception_class' => \RuntimeException::class,
+            'exception_code' => 0,
+        ], $loggedContext);
+        $this->assertStringNotContainsString('private-invite-token', json_encode($loggedContext));
 
         $this->assertDatabaseHas('TB_USUARIO', [
             'DS_EMAIL' => 'new.user@example.com',

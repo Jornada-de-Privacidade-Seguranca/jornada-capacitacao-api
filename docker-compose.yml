@@ -20,11 +20,6 @@ services:
       DB_DATABASE: jornada
       DB_USERNAME: jornada
       DB_PASSWORD: secret
-      MAIL_MAILER: smtp
-      MAIL_HOST: mailpit
-      MAIL_PORT: 1025
-      MAIL_FROM_ADDRESS: noreply@jornada.local
-      MAIL_FROM_NAME: Jornada Capacitacao
     networks:
       - jornada
 
