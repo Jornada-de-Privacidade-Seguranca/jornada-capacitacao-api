@@ -28,6 +28,7 @@ use App\Http\Controllers\Api\UserAccountAdministrationController;
 use App\Http\Controllers\Api\UserInvitationController;
 use App\Http\Controllers\Api\UserJourneyController;
 use App\Http\Controllers\Api\UserManagementController;
+use App\Http\Controllers\Api\UserPasswordResetController;
 use App\Http\Controllers\Api\UserRegistrationController;
 use App\Http\Middleware\AuthenticateSessionUser;
 use App\Http\Middleware\ValidateSessionCsrfToken;
@@ -39,6 +40,10 @@ Route::post('/auth/invitations/validate', [UserInvitationController::class, 'val
     ->middleware('throttle:invitation-token');
 Route::post('/auth/invitations/complete', [UserInvitationController::class, 'complete'])
     ->middleware('throttle:invitation-completion');
+Route::post('/auth/password-reset/request', [UserPasswordResetController::class, 'request'])
+    ->middleware('throttle:password-reset-request');
+Route::post('/auth/password-reset/complete', [UserPasswordResetController::class, 'complete'])
+    ->middleware('throttle:password-reset-completion');
 
 // Rota temporaria de teste/scaffold do projeto.
 // Quando o projeto nao precisar mais demonstrar o contrato padrao, remova este exemplo.

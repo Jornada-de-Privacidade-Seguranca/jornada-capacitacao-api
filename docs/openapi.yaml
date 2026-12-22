@@ -181,6 +181,89 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/StandardError"
+  /auth/password-reset/request:
+    post:
+      tags:
+        - Auth
+      summary: Solicita um link para redefinir a senha
+      description: Envia um link temporario para contas com senha cadastrada. A resposta e sempre igual para evitar enumeracao de contas; convites pendentes nao sao substituidos. O token e armazenado somente como hash, expira conforme auth.passwords.users.expire (60 minutos por padrao) e novas solicitacoes invalidam o anterior. Limite de 3 requisicoes por minuto por IP e e-mail.
+      operationId: requestPasswordReset
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PasswordResetRequestPayload"
+            examples:
+              valid:
+                value:
+                  email: maria.silva@example.com
+      responses:
+        "200":
+          description: Resposta generica, sem confirmar se a conta existe
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PasswordResetResponse"
+        "422":
+          description: E-mail ausente ou invalido
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StandardValidationError"
+        "429":
+          description: Limite de solicitacoes excedido
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StandardError"
+  /auth/password-reset/complete:
+    post:
+      tags:
+        - Auth
+      summary: Redefine a senha com um token temporario
+      description: Exige e-mail, token valido e senha confirmada. O token e consumido junto com a atualizacao da senha, pode ser usado uma unica vez e expira conforme auth.passwords.users.expire. Tokens invalidos, expirados ou ja utilizados recebem a mesma resposta. Limite de 5 tentativas por minuto por IP e e-mail.
+      operationId: completePasswordReset
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CompletePasswordResetPayload"
+            examples:
+              valid:
+                value:
+                  email: maria.silva@example.com
+                  token: exemplo-de-codigo-unico
+                  password: NovaSenhaSegura123
+                  password_confirmation: NovaSenhaSegura123
+      responses:
+        "200":
+          description: Senha redefinida e token consumido
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PasswordResetResponse"
+        "422":
+          description: Token invalido, expirado ou ja utilizado, ou dados invalidos
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/StandardError"
+                  - $ref: "#/components/schemas/StandardValidationError"
+        "429":
+          description: Limite de tentativas excedido
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StandardError"
+        "500":
+          description: Falha ao redefinir a senha
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StandardError"
   /template-example:
     get:
       tags:
@@ -5059,6 +5142,60 @@ components:
             password_confirmation:
               type: string
               format: password
+    PasswordResetRequestPayload:
+      type: object
+      required:
+        - email
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 100
+          example: maria.silva@example.com
+    PasswordResetTokenPayload:
+      type: object
+      required:
+        - email
+        - token
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 100
+        token:
+          type: string
+          maxLength: 128
+    CompletePasswordResetPayload:
+      allOf:
+        - $ref: "#/components/schemas/PasswordResetTokenPayload"
+        - type: object
+          required:
+            - password
+            - password_confirmation
+          properties:
+            password:
+              type: string
+              minLength: 8
+              maxLength: 100
+              format: password
+              example: NovaSenhaSegura123
+            password_confirmation:
+              type: string
+              format: password
+    PasswordResetResponse:
+      type: object
+      required:
+        - success
+        - message
+        - data
+      properties:
+        success:
+          type: boolean
+          const: true
+        message:
+          type: string
+        data:
+          type: "null"
     LoginResponse:
       type: object
       required:
