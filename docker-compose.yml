@@ -11,6 +11,7 @@ services:
     depends_on:
       - db
       - mailpit
+      - postfix
     environment:
       APP_ENV: local
       APP_URL: http://localhost:8030
@@ -20,11 +21,13 @@ services:
       DB_DATABASE: jornada
       DB_USERNAME: jornada
       DB_PASSWORD: secret
+      # Por padrao os e-mails ficam no Mailpit (http://localhost:8025). Para enviar
+      # de verdade pelo relay Postfix, defina no .env MAIL_HOST=postfix e MAIL_PORT=25.
       MAIL_MAILER: smtp
-      MAIL_HOST: mailpit
-      MAIL_PORT: 1025
-      MAIL_FROM_ADDRESS: noreply@jornada.local
-      MAIL_FROM_NAME: Jornada Capacitacao
+      MAIL_HOST: ${MAIL_HOST:-mailpit}
+      MAIL_PORT: ${MAIL_PORT:-1025}
+      MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:-noreply@jornada.local}
+      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Jornada Capacitacao}
     networks:
       - jornada
 
@@ -66,6 +69,33 @@ services:
     networks:
       - jornada
 
+  # Relay SMTP com fila: recebe os e-mails da API e os repassa ao Brevo, com
+  # limite diario de envios. A porta 25 fica so na rede interna do Compose.
+  postfix:
+    build:
+      context: ./docker/postfix
+    container_name: jornada-api-postfix
+    restart: unless-stopped
+    environment:
+      POSTFIX_RELAY_HOST: ${POSTFIX_RELAY_HOST:-smtp-relay.brevo.com}
+      POSTFIX_RELAY_PORT: ${POSTFIX_RELAY_PORT:-587}
+      POSTFIX_RELAY_USER: ${POSTFIX_RELAY_USER:-}
+      POSTFIX_RELAY_PASSWORD: ${POSTFIX_RELAY_PASSWORD:-}
+      POSTFIX_RELAY_TLS: ${POSTFIX_RELAY_TLS:-encrypt}
+      POSTFIX_RELAY_RATE_DELAY: ${POSTFIX_RELAY_RATE_DELAY:-1s}
+      POSTFIX_RELAY_CONCURRENCY: ${POSTFIX_RELAY_CONCURRENCY:-2}
+      POSTFIX_MESSAGE_SIZE_LIMIT: ${POSTFIX_MESSAGE_SIZE_LIMIT:-10240000}
+      POSTFIX_QUEUE_LIFETIME: ${POSTFIX_QUEUE_LIFETIME:-2d}
+      POSTFIX_ALLOWED_SENDER_DOMAINS: ${POSTFIX_ALLOWED_SENDER_DOMAINS:-}
+      MAIL_DAILY_LIMIT: ${MAIL_DAILY_LIMIT:-300}
+      MAIL_QUOTA_TIMEZONE: ${MAIL_QUOTA_TIMEZONE:-UTC}
+      MAIL_QUOTA_RELEASE_INTERVAL: ${MAIL_QUOTA_RELEASE_INTERVAL:-60}
+    volumes:
+      - postfix-queue:/var/spool/postfix
+      - postfix-quota:/var/lib/mail-quota
+    networks:
+      - jornada
+
   swagger:
     image: swaggerapi/swagger-ui:v5.18.2
     container_name: jornada-api-swagger
@@ -83,6 +113,8 @@ services:
 volumes:
   postgres-data:
   vendor:
+  postfix-queue:
+  postfix-quota:
 
 networks:
   jornada:

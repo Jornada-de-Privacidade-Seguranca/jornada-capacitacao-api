@@ -21,6 +21,59 @@ docker compose exec app php artisan migrate
 A API ficara disponivel em `http://localhost:8030`.
 A documentacao Swagger ficara disponivel em `http://localhost:8031`.
 
+## Envio de e-mails
+
+Por padrao, os e-mails da API ficam no Mailpit, em `http://localhost:8025`. Ele so
+captura as mensagens e nao entrega a ninguem.
+
+Para enviar de verdade, o Compose sobe o servico `postfix`: um relay com fila que
+recebe os e-mails da API e os repassa ao Brevo (`smtp-relay.brevo.com:587`, com
+TLS e autenticacao). A porta 25 do relay fica so na rede interna do Compose.
+
+1. No Brevo, valide o remetente que sera usado e copie o login e a chave SMTP em
+   **SMTP & API > SMTP**.
+2. No `.env`, configure:
+
+   ```dotenv
+   MAIL_HOST=postfix
+   MAIL_PORT=25
+   MAIL_FROM_ADDRESS="remetente-validado@seu-dominio"
+   POSTFIX_RELAY_USER=login-smtp-do-brevo
+   POSTFIX_RELAY_PASSWORD=chave-smtp-do-brevo
+   ```
+
+3. Recrie os containers: `docker compose up -d --build app postfix`.
+
+### Limite diario e fila
+
+O plano gratuito do Brevo permite 300 e-mails por dia, contando cada destinatario.
+O relay controla essa cota (`MAIL_DAILY_LIMIT`, padrao 300, com o dia contado em
+`MAIL_QUOTA_TIMEZONE`, padrao UTC):
+
+- dentro da cota, a mensagem segue para o Brevo;
+- com a cota esgotada, a API continua recebendo sucesso e a mensagem fica retida na
+  fila do Postfix, sem ser perdida;
+- as mensagens retidas saem automaticamente, da mais antiga para a mais nova,
+  assim que houver cota de novo (por exemplo, depois da virada do dia).
+
+Outros limites configuraveis no `.env`: `POSTFIX_RELAY_RATE_DELAY` (intervalo entre
+entregas, padrao `1s`), `POSTFIX_RELAY_CONCURRENCY` (entregas simultaneas, padrao
+2), `POSTFIX_MESSAGE_SIZE_LIMIT` (tamanho maximo, padrao 10 MB),
+`POSTFIX_QUEUE_LIFETIME` (tempo maximo na fila quando o Brevo recusa
+temporariamente, padrao `2d`) e `POSTFIX_ALLOWED_SENDER_DOMAINS` (dominios de
+remetente aceitos, separados por virgula).
+
+Para acompanhar:
+
+```bash
+docker compose exec postfix mail-quota status   # uso do dia e tamanho das filas
+docker compose exec postfix postqueue -p        # mensagens na fila
+docker compose logs -f postfix                  # entregas e recusas do Brevo
+```
+
+A fila e a contagem da cota ficam nos volumes `postfix-queue` e `postfix-quota` e
+sobrevivem a recriacao do container.
+
 ## Teste inicial
 
 ```bash
