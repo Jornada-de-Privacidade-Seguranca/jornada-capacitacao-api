@@ -5,7 +5,7 @@ Backend REST em Laravel para a Jornada de Capacitacao para Privacidade e Seguran
 ## Requisitos
 
 - Docker com Docker Compose.
-- Portas locais livres: `8030` para API e `5432` para PostgreSQL.
+- Portas locais livres: `8030` para API e `5432` para PostgreSQL, restrita ao loopback por padrao.
 - Porta local livre `8031` para a documentacao Swagger.
 
 ## Setup local
@@ -13,6 +13,7 @@ Backend REST em Laravel para a Jornada de Capacitacao para Privacidade e Seguran
 ```bash
 cd api
 cp .env.example .env
+# Gere uma senha exclusiva com `openssl rand -base64 32` e configure DB_PASSWORD no .env.
 docker compose up -d --build
 docker compose exec app php artisan key:generate
 docker compose exec app php artisan migrate
@@ -20,6 +21,8 @@ docker compose exec app php artisan migrate
 
 A API ficara disponivel em `http://localhost:8030`.
 A documentacao Swagger ficara disponivel em `http://localhost:8031`.
+
+O PostgreSQL fica publicado em `127.0.0.1:5432` por padrao. Para permitir acesso remoto, configure `DB_BIND_ADDRESS` com um endereco IP especifico da interface do host e, se necessario, ajuste `DB_FORWARD_PORT`. Restrinja esse IP com o firewall da maquina e use uma senha exclusiva; nao publique em todas as interfaces sem controles de rede.
 
 ## Teste inicial
 
