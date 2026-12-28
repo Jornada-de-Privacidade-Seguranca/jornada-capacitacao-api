@@ -7061,6 +7061,11 @@ components:
             - "null"
           description: Nota da jornada concluída mais recente do usuário para este perfil.
           example: 82.25
+        estimated_duration_seconds:
+          type: integer
+          minimum: 0
+          description: Duracao estimada de 30 segundos por competencia do perfil.
+          example: 360
         competencies_count:
           type: integer
           minimum: 0
@@ -7073,6 +7078,7 @@ components:
           required:
             - competencies_count
             - knowledge_areas_count
+            - estimated_duration_seconds
           properties:
             competencies_count:
               type: integer
