@@ -44,6 +44,73 @@ class UserJourneyRecordCompetenciesTest extends TestCase
         ]);
     }
 
+    public function test_it_accepts_the_maximum_number_of_distinct_competencies(): void
+    {
+        $user = $this->activeUser('Maria Silva', 2);
+        $profile = $this->journeyProfile('Privacidade');
+        $journey = $this->journey($user, $profile, '2026-08-01 09:00:00');
+        $answers = [];
+
+        for ($index = 1; $index <= 256; $index++) {
+            $competency = $this->competency("Competencia {$index}", $profile);
+            $answers[] = ['competency_id' => $competency->PK_COMPETENCIAS, 'is_acquired' => true];
+        }
+
+        $this->actingAs($user)->withCsrfToken()
+            ->postJson("/api/journeys/{$journey->PK_JORNADA}/competencies", ['competencies' => $answers])
+            ->assertOk()
+            ->assertJsonCount(256, 'data.acquired_knowledges');
+
+        $this->assertDatabaseCount('TB_CONHECIMENTOS_ADQUIRIDOS', 256);
+    }
+
+    public function test_it_rejects_more_than_256_competencies(): void
+    {
+        $user = $this->activeUser('Maria Silva', 2);
+        $profile = $this->journeyProfile('Privacidade');
+        $journey = $this->journey($user, $profile, '2026-08-01 09:00:00');
+        $competency = $this->competency('LGPD Fundamentos', $profile);
+        $answers = array_fill(0, 257, [
+            'competency_id' => $competency->PK_COMPETENCIAS,
+            'is_acquired' => true,
+        ]);
+
+        $this->actingAs($user)->withCsrfToken()
+            ->postJson("/api/journeys/{$journey->PK_JORNADA}/competencies", ['competencies' => $answers])
+            ->assertUnprocessable()
+            ->assertJsonPath('code', 'VALIDATION_ERROR')
+            ->assertJsonValidationErrors(['competencies']);
+
+        $this->assertDatabaseMissing('TB_CONHECIMENTOS_ADQUIRIDOS', [
+            'FK_JORNADA' => $journey->PK_JORNADA,
+            'FK_COMPETENCIAS' => $competency->PK_COMPETENCIAS,
+        ]);
+    }
+
+    public function test_it_rejects_duplicate_competency_ids_in_one_request(): void
+    {
+        $user = $this->activeUser('Maria Silva', 2);
+        $profile = $this->journeyProfile('Privacidade');
+        $journey = $this->journey($user, $profile, '2026-08-01 09:00:00');
+        $competency = $this->competency('LGPD Fundamentos', $profile);
+
+        $this->actingAs($user)->withCsrfToken()
+            ->postJson("/api/journeys/{$journey->PK_JORNADA}/competencies", [
+                'competencies' => [
+                    ['competency_id' => $competency->PK_COMPETENCIAS, 'is_acquired' => true],
+                    ['competency_id' => $competency->PK_COMPETENCIAS, 'is_acquired' => false],
+                ],
+            ])
+            ->assertUnprocessable()
+            ->assertJsonPath('code', 'VALIDATION_ERROR')
+            ->assertJsonValidationErrors(['competencies.1.competency_id']);
+
+        $this->assertDatabaseMissing('TB_CONHECIMENTOS_ADQUIRIDOS', [
+            'FK_JORNADA' => $journey->PK_JORNADA,
+            'FK_COMPETENCIAS' => $competency->PK_COMPETENCIAS,
+        ]);
+    }
+
     public function test_it_updates_the_acquisition_status_when_the_same_competency_is_sent_again(): void
     {
         $user = $this->activeUser('Maria Silva', 2);
