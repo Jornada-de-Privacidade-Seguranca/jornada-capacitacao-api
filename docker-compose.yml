@@ -19,7 +19,7 @@ services:
       DB_PORT: 5432
       DB_DATABASE: jornada
       DB_USERNAME: jornada
-      DB_PASSWORD: "${DB_PASSWORD:?Set DB_PASSWORD in .env before starting Compose}"
+      DB_PASSWORD: "${DB_PASSWORD:-secret}"
       MAIL_MAILER: smtp
       MAIL_HOST: mailpit
       MAIL_PORT: 1025
@@ -51,7 +51,7 @@ services:
     environment:
       POSTGRES_DB: jornada
       POSTGRES_USER: jornada
-      POSTGRES_PASSWORD: "${DB_PASSWORD:?Set DB_PASSWORD in .env before starting Compose}"
+      POSTGRES_PASSWORD: "${DB_PASSWORD:-secret}"
     volumes:
       - postgres-data:/var/lib/postgresql/data
     networks:
