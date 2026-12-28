@@ -15,8 +15,10 @@ return new class extends Migration
             return;
         }
 
+        $emailColumn = DB::connection()->getQueryGrammar()->wrap('DS_EMAIL');
+
         DB::table('TB_USUARIO')
-            ->whereRaw('LOWER(DS_EMAIL) = ?', ['admin@jornada.local'])
+            ->whereRaw("LOWER({$emailColumn}) = ?", ['admin@jornada.local'])
             ->update([
                 'DS_SENHA' => null,
                 'ST_ATIVO' => 0,

@@ -24,7 +24,7 @@ class DefaultUsersTest extends TestCase
             'NO_USUARIO' => 'Legacy Administrator',
             'NO_ORGAO_EMPRESA' => 'Jornada',
             'NO_SETOR' => 'Administracao',
-            'DS_EMAIL' => 'admin@jornada.local',
+            'DS_EMAIL' => 'Admin@Jornada.Local',
             'DS_SENHA' => Hash::make('legacy-password'),
             'ST_ATIVO' => 1,
         ]);
