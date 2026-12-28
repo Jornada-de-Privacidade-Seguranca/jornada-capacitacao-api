@@ -23,7 +23,7 @@ A documentacao Swagger ficara disponivel em `http://localhost:8031`.
 
 ## Primeiro administrador
 
-As migrations nao criam uma conta administrativa nem definem uma senha padrao. Configure o envio de e-mail do ambiente e execute o comando abaixo com o endereco de e-mail exclusivo da pessoa responsavel pela primeira conta administrativa:
+As migrations nao criam uma conta administrativa nem definem uma senha padrao. Em instalacoes existentes, uma migration desativa a conta legada `admin@jornada.local` e remove o hash da senha. Configure o envio de e-mail do ambiente e execute o comando abaixo com o endereco de e-mail exclusivo da pessoa responsavel pela primeira conta administrativa:
 
 ```bash
 docker compose exec app php artisan jornada:provision-admin administrador@example.org
@@ -31,7 +31,7 @@ docker compose exec app php artisan jornada:provision-admin administrador@exampl
 
 O comando cria uma conta administrativa pendente e envia um convite de uso unico. A pessoa escolhe a propria senha ao completar o convite; a conta so fica ativa depois dessa etapa. No setup local, o e-mail fica disponivel no Mailpit em `http://localhost:8025`.
 
-Para rotacionar uma conta administrativa criada por versoes anteriores, provisiona-se outra conta com um endereco controlado, completa-se o convite e confirma-se o novo acesso. Depois, desative a conta antiga pela area administrativa. Mantenha a conta antiga ativa ate confirmar que a nova conta consegue entrar e administrar o sistema.
+Para provisionar o novo administrador, complete o convite e confirme o acesso. A conta legada `admin@jornada.local` fica desativada pela migration; se uma instalacao tiver mudado o endereco dessa conta, desative a conta renomeada depois de confirmar que o novo administrador consegue entrar e administrar o sistema.
 
 ## Teste inicial
 

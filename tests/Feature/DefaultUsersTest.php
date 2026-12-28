@@ -16,6 +16,41 @@ class DefaultUsersTest extends TestCase
         $this->assertDatabaseMissing('TB_USUARIO', ['DS_EMAIL' => 'admin@jornada.local']);
     }
 
+    public function test_security_migration_disables_the_legacy_admin_account_on_existing_installations(): void
+    {
+        $legacyAdmin = Usuario::query()->create([
+            'FK_TIPO_PERFIL' => 1,
+            'FK_TIPO_USUARIO' => 1,
+            'NO_USUARIO' => 'Legacy Administrator',
+            'NO_ORGAO_EMPRESA' => 'Jornada',
+            'NO_SETOR' => 'Administracao',
+            'DS_EMAIL' => 'admin@jornada.local',
+            'DS_SENHA' => Hash::make('legacy-password'),
+            'ST_ATIVO' => 1,
+        ]);
+        $currentAdmin = Usuario::query()->create([
+            'FK_TIPO_PERFIL' => 1,
+            'FK_TIPO_USUARIO' => 1,
+            'NO_USUARIO' => 'Provisioned Administrator',
+            'NO_ORGAO_EMPRESA' => 'Jornada',
+            'NO_SETOR' => 'Administracao',
+            'DS_EMAIL' => 'current.admin@example.com',
+            'DS_SENHA' => Hash::make('unique-password'),
+            'ST_ATIVO' => 1,
+        ]);
+        $this->actingAs($legacyAdmin);
+
+        $migration = require database_path('migrations/2026_12_28_000000_disable_legacy_admin_account.php');
+        $migration->up();
+
+        $this->assertSame(0, (int) $legacyAdmin->fresh()->ST_ATIVO);
+        $this->assertNull($legacyAdmin->fresh()->DS_SENHA);
+        $this->assertSame(1, (int) $currentAdmin->fresh()->ST_ATIVO);
+        $this->getJson('/api/me')
+            ->assertForbidden()
+            ->assertJsonPath('code', 'ACCOUNT_NOT_ACTIVATED');
+    }
+
     public function test_migration_creates_default_common_user(): void
     {
         $user = Usuario::query()

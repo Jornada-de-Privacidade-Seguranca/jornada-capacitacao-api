@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Mail\UserInvitationMail;
 use App\Models\ProfileType;
 use App\Models\Usuario;
+use App\Services\UserInvitationService;
 use Illuminate\Console\Command;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -97,6 +98,28 @@ class ProvisionAdministratorCommandTest extends TestCase
             'ST_ATIVO' => 1,
         ]);
         Mail::assertNothingSent();
+    }
+
+    public function test_it_does_not_elevate_an_existing_pending_user_invitation(): void
+    {
+        $inviter = Usuario::query()->where('DS_EMAIL', 'user@jornada.local')->firstOrFail();
+        app(UserInvitationService::class)->invite($inviter, 'pending.user@example.com');
+        $tokenBefore = DB::table('password_reset_tokens')->where('email', 'pending.user@example.com')->firstOrFail();
+
+        $this->artisan('jornada:provision-admin', ['email' => 'pending.user@example.com'])
+            ->expectsOutputToContain('Use um endereço exclusivo para o novo administrador.')
+            ->assertExitCode(Command::FAILURE);
+
+        $this->assertDatabaseHas('TB_USUARIO', [
+            'DS_EMAIL' => 'pending.user@example.com',
+            'FK_TIPO_PERFIL' => ProfileType::USER_ID,
+            'ST_ATIVO' => 2,
+            'DS_SENHA' => null,
+        ]);
+        $tokenAfter = DB::table('password_reset_tokens')->where('email', 'pending.user@example.com')->firstOrFail();
+        $this->assertSame($tokenBefore->token, $tokenAfter->token);
+        $this->assertSame($tokenBefore->created_at, $tokenAfter->created_at);
+        Mail::assertSentCount(1, UserInvitationMail::class);
     }
 
     public function test_it_rejects_an_invalid_email_without_creating_an_account(): void
