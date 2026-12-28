@@ -11,39 +11,9 @@ class DefaultUsersTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_migration_creates_default_administrator_user(): void
+    public function test_migration_does_not_create_a_default_administrator_user(): void
     {
-        $admin = Usuario::query()
-            ->where('DS_EMAIL', 'admin@jornada.local')
-            ->firstOrFail();
-
-        $this->assertSame(1, (int) $admin->FK_TIPO_USUARIO);
-        $this->assertSame(1, (int) $admin->ST_ATIVO);
-        $this->assertTrue(Hash::check('admin123', (string) $admin->DS_SENHA));
-
-        $this->postJsonWithCsrf('/api/auth/login', [
-            'email' => 'admin@jornada.local',
-            'password' => 'admin123',
-        ])
-            ->assertOk()
-            ->assertJsonPath('success', true)
-            ->assertJsonPath('data.email', 'admin@jornada.local')
-            ->assertJsonPath('data.role', 'administrator')
-            ->assertJsonPath('data.profile.id', 1)
-            ->assertJsonPath('data.profile.name', 'Administrador')
-            ->assertJsonPath('data.profile.permissions', [
-                'catalog.manage',
-                'journeys.assign',
-                'journeys.take',
-                'results.view_all',
-                'results.view_own',
-                'system.view',
-                'users.change_profile',
-                'users.deactivate',
-                'users.manage',
-                'users.register',
-                'users.view',
-            ]);
+        $this->assertDatabaseMissing('TB_USUARIO', ['DS_EMAIL' => 'admin@jornada.local']);
     }
 
     public function test_migration_creates_default_common_user(): void

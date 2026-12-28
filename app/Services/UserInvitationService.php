@@ -39,6 +39,21 @@ class UserInvitationService
             throw new AccessDeniedHttpException;
         }
 
+        return $this->createInvitation($email, $profileTypeId);
+    }
+
+    /**
+     * Provision an administrator invitation from a trusted CLI command.
+     * The recipient chooses their password through the one-time invitation flow.
+     */
+    public function provisionAdministrator(string $email): Usuario
+    {
+        return $this->createInvitation($email, ProfileType::ADMIN_ID);
+    }
+
+    private function createInvitation(string $email, int $profileTypeId): Usuario
+    {
+
         $mailer = (string) config('mail.default');
         if (config("mail.mailers.{$mailer}.transport") === 'log') {
             throw new RuntimeException('Invitation links cannot be sent through the log mailer.');
