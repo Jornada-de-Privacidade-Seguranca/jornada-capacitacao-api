@@ -347,7 +347,7 @@ paths:
       tags:
         - Auth
       summary: Cadastra um usuario pendente de ativacao
-      description: Cria uma conta de usuario com status pendente de ativacao por administrador. A conta recebe sempre o perfil de acesso "Usuario" (id 3); um `profile_type_id` enviado na requisicao e ignorado.
+      description: Cria uma conta de usuario com status pendente de ativacao por administrador quando o e-mail ainda nao esta cadastrado. A resposta e generica e identica para cadastro novo e e-mail ja cadastrado. A conta recebe sempre o perfil de acesso "Usuario" (id 3); um `profile_type_id` enviado na requisicao e ignorado.
       x-rate-limit: 3 requisicoes por minuto por IP.
       operationId: registerUser
       requestBody:
@@ -368,44 +368,18 @@ paths:
                   registration_number: MAT-123
                   journey_profile_id: 1
       responses:
-        "201":
-          description: Usuario cadastrado com ativacao pendente
+        "200":
+          description: Solicitacao recebida sem informar se o e-mail ja estava cadastrado
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/UserRegistrationResponse"
               examples:
-                created:
+                accepted:
                   value:
                     success: true
-                    message: Cadastro realizado com sucesso. Sua conta foi criada, mas ainda precisa ser ativada por um administrador do sistema para permitir o acesso.
-                    data:
-                      id: 1
-                      name: Maria Silva
-                      email: maria.silva@example.com
-                      organization_company: Secretaria de Governo
-                      department: Privacidade
-                      registration_number: MAT-123
-                      profile_type_id: 3
-                      journey_profile_id: 1
-                      active_status: 2
-                      account_status: pending_activation
-                      created_at: "2026-07-23 16:30:00"
-        "409":
-          description: Conta ja cadastrada, inclusive quando o e-mail difere apenas por maiusculas/minusculas
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/StandardError"
-              examples:
-                duplicate:
-                  value:
-                    success: false
-                    message: Ja existe uma conta cadastrada com este e-mail.
-                    errors:
-                      email:
-                        - Informe outro e-mail ou solicite a ativacao da conta existente.
-                    code: ACCOUNT_ALREADY_EXISTS
+                    message: Solicitação de cadastro recebida.
+                    data: null
         "422":
           description: Erro de validacao
           content:
@@ -2627,7 +2601,7 @@ paths:
       tags:
         - Journeys
       summary: Registra competencias adquiridas em uma jornada em andamento
-      description: Registra, para cada competencia informada, se ela foi adquirida (is_acquired) na jornada. Reenviar a mesma competencia atualiza o valor anterior (upsert). Exige journeys.take na propria jornada ou journeys.take e users.manage em jornada de outra pessoa. A jornada precisa estar em andamento (DH_FIM nulo).
+      description: Registra, para cada competencia informada, se ela foi adquirida (is_acquired) na jornada. Cada requisicao aceita de 1 a 256 competencias distintas; reenviar uma competencia em uma requisicao posterior atualiza o valor anterior (upsert). Exige journeys.take na propria jornada ou journeys.take e users.manage em jornada de outra pessoa. A jornada precisa estar em andamento (DH_FIM nulo).
       operationId: recordJourneyCompetencies
       security:
         - sessionAuth: []
@@ -4792,66 +4766,9 @@ components:
           example: true
         message:
           type: string
-          example: Cadastro realizado com sucesso. Sua conta foi criada, mas ainda precisa ser ativada por um administrador do sistema para permitir o acesso.
+          example: Solicitação de cadastro recebida.
         data:
-          $ref: "#/components/schemas/RegisteredUser"
-    RegisteredUser:
-      type: object
-      required:
-        - id
-        - name
-        - email
-        - organization_company
-        - department
-        - registration_number
-        - profile_type_id
-        - journey_profile_id
-        - active_status
-        - account_status
-      properties:
-        id:
-          type: integer
-          example: 1
-        name:
-          type: string
-          example: Maria Silva
-        email:
-          type: string
-          format: email
-          example: maria.silva@example.com
-        organization_company:
-          type: string
-          example: Secretaria de Governo
-        department:
-          type: string
-          example: Privacidade
-        registration_number:
-          type: string
-          example: MAT-123
-        profile_type_id:
-          type: integer
-          description: Perfil de acesso da conta. No cadastro publico e sempre 3 (Usuario).
-          example: 3
-        journey_profile_id:
-          type:
-            - integer
-            - "null"
-          description: Perfil de jornada selecionado para iniciar a primeira jornada, se ja escolhido no cadastro.
-          example: 1
-        active_status:
-          type: integer
-          description: 2 representa conta inativa, pendente de ativacao por administrador.
-          example: 2
-        account_status:
-          type: string
-          enum:
-            - pending_activation
-          example: pending_activation
-        created_at:
-          type:
-            - string
-            - "null"
-          example: "2026-07-23 16:30:00"
+          type: "null"
     UpdateOwnProfilePayload:
       type: object
       minProperties: 1
@@ -5898,6 +5815,7 @@ components:
         competencies:
           type: array
           minItems: 1
+          maxItems: 256
           items:
             type: object
             required:
@@ -5906,6 +5824,8 @@ components:
             properties:
               competency_id:
                 type: integer
+                minimum: 1
+                description: Identificador deve aparecer uma unica vez na lista.
                 example: 1
               is_acquired:
                 type: boolean

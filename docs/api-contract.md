@@ -204,6 +204,10 @@ Os agentes devem manter o contrato padronizado e também usar status HTTP corret
 - Evitar `204 No Content` quando isso quebrar o contrato esperado pelo front-end.
 - Para exclusões, preferir resposta padronizada com `data: null`.
 
+### Proteção contra enumeração de contas
+
+Em endpoints públicos que aceitam um identificador de conta, uma solicitação válida deve receber o mesmo status e corpo quando esse identificador corresponde a uma conta existente ou não. Não retorne dados da conta nem códigos de erro que confirmem sua existência. O endpoint pode usar `200 OK` com uma confirmação genérica e `data: null`; mantenha o rate limit ativo.
+
 Exemplo para exclusão:
 
 ```json

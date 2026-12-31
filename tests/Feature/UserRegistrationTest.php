@@ -22,7 +22,7 @@ class UserRegistrationTest extends TestCase
         $this->assertSame(ProfileType::USER_ID, (int) $profileType->PK_TIPO_PERFIL);
         $journeyProfile = JourneyProfile::query()->firstOrFail();
 
-        $response = $this->postJson('/api/auth/register', [
+        $payload = [
             'name' => ' Maria Silva ',
             'email' => 'MARIA.SILVA@example.com',
             'password' => 'SenhaSegura123',
@@ -31,22 +31,14 @@ class UserRegistrationTest extends TestCase
             'department' => ' Privacidade ',
             'registration_number' => ' MAT-123 ',
             'journey_profile_id' => $journeyProfile->PK_PERFIS_JORNADA,
-        ]);
+        ];
+        $response = $this->postJson('/api/auth/register', $payload);
 
         $response
-            ->assertCreated()
+            ->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('message', 'Cadastro realizado com sucesso. Sua conta foi criada, mas ainda precisa ser ativada por um administrador do sistema para permitir o acesso.')
-            ->assertJsonPath('data.name', 'Maria Silva')
-            ->assertJsonPath('data.email', 'maria.silva@example.com')
-            ->assertJsonPath('data.organization_company', 'Secretaria de Governo')
-            ->assertJsonPath('data.department', 'Privacidade')
-            ->assertJsonPath('data.registration_number', 'MAT-123')
-            ->assertJsonPath('data.profile_type_id', $profileType->PK_TIPO_PERFIL)
-            ->assertJsonPath('data.journey_profile_id', $journeyProfile->PK_PERFIS_JORNADA)
-            ->assertJsonPath('data.active_status', 2)
-            ->assertJsonPath('data.account_status', 'pending_activation')
-            ->assertJsonMissingPath('data.password');
+            ->assertJsonPath('message', 'Solicitação de cadastro recebida.')
+            ->assertJsonPath('data', null);
 
         $this->assertDatabaseHas('TB_USUARIO', [
             'NO_USUARIO' => 'Maria Silva',
@@ -62,6 +54,9 @@ class UserRegistrationTest extends TestCase
         $user = Usuario::query()->where('DS_EMAIL', 'maria.silva@example.com')->firstOrFail();
 
         $this->assertTrue(Hash::check('SenhaSegura123', $user->DS_SENHA));
+
+        $duplicateResponse = $this->postJson('/api/auth/register', $payload);
+        $duplicateResponse->assertOk()->assertContent($response->getContent());
     }
 
     public function test_it_accepts_maximum_length_email_and_persists_password_hash(): void
@@ -71,9 +66,9 @@ class UserRegistrationTest extends TestCase
         $this->postJson('/api/auth/register', $this->validPayload([
             'email' => $email,
         ]))
-            ->assertCreated()
+            ->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('data.email', $email);
+            ->assertJsonPath('data', null);
 
         $user = Usuario::query()->where('DS_EMAIL', $email)->firstOrFail();
 
@@ -138,8 +133,8 @@ class UserRegistrationTest extends TestCase
                 'email' => $email,
                 'profile_type_id' => $cases[$case],
             ]))
-                ->assertCreated()
-                ->assertJsonPath('data.profile_type_id', ProfileType::USER_ID);
+                ->assertOk()
+                ->assertJsonPath('data', null);
 
             $this->assertDatabaseHas('TB_USUARIO', [
                 'DS_EMAIL' => $email,
@@ -166,7 +161,7 @@ class UserRegistrationTest extends TestCase
             ]);
     }
 
-    public function test_it_rejects_existing_account(): void
+    public function test_it_uses_a_generic_response_for_an_existing_account(): void
     {
         Usuario::create([
             'NO_USUARIO' => 'Maria Silva',
@@ -179,16 +174,17 @@ class UserRegistrationTest extends TestCase
         ]);
 
         $this->postJson('/api/auth/register', $this->validPayload())
-            ->assertConflict()
-            ->assertJsonPath('success', false)
-            ->assertJsonPath('message', 'Ja existe uma conta cadastrada com este e-mail.')
-            ->assertJsonPath('code', 'ACCOUNT_ALREADY_EXISTS')
-            ->assertJsonPath('errors.email.0', 'Informe outro e-mail ou solicite a ativacao da conta existente.');
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('message', 'Solicitação de cadastro recebida.')
+            ->assertJsonPath('data', null)
+            ->assertJsonMissingPath('code')
+            ->assertJsonMissingPath('errors');
 
         $this->assertSame(1, Usuario::query()->where('DS_EMAIL', 'maria.silva@example.com')->count());
     }
 
-    public function test_it_rejects_existing_account_with_different_email_case(): void
+    public function test_it_uses_a_generic_response_when_existing_account_email_case_differs(): void
     {
         Usuario::create([
             'NO_USUARIO' => 'Maria Silva',
@@ -203,13 +199,15 @@ class UserRegistrationTest extends TestCase
         $this->postJson('/api/auth/register', $this->validPayload([
             'email' => 'Usuario@Email.com',
         ]))
-            ->assertConflict()
-            ->assertJsonPath('success', false)
-            ->assertJsonPath('code', 'ACCOUNT_ALREADY_EXISTS')
-            ->assertJsonPath('errors.email.0', 'Informe outro e-mail ou solicite a ativacao da conta existente.');
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('message', 'Solicitação de cadastro recebida.')
+            ->assertJsonPath('data', null)
+            ->assertJsonMissingPath('code')
+            ->assertJsonMissingPath('errors');
     }
 
-    public function test_it_returns_conflict_when_database_unique_email_constraint_is_violated(): void
+    public function test_it_uses_a_generic_response_when_database_unique_email_constraint_is_violated(): void
     {
         $repository = Mockery::mock(UserRepositoryInterface::class);
         $repository->shouldReceive('existsByEmail')->once()->andReturnFalse();
@@ -223,11 +221,12 @@ class UserRegistrationTest extends TestCase
         $this->app->instance(UserRepositoryInterface::class, $repository);
 
         $this->postJson('/api/auth/register', $this->validPayload())
-            ->assertConflict()
-            ->assertJsonPath('success', false)
-            ->assertJsonPath('message', 'Ja existe uma conta cadastrada com este e-mail.')
-            ->assertJsonPath('code', 'ACCOUNT_ALREADY_EXISTS')
-            ->assertJsonPath('errors.email.0', 'Informe outro e-mail ou solicite a ativacao da conta existente.');
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('message', 'Solicitação de cadastro recebida.')
+            ->assertJsonPath('data', null)
+            ->assertJsonMissingPath('code')
+            ->assertJsonMissingPath('errors');
     }
 
     public function test_it_rate_limits_registration_attempts_by_ip(): void

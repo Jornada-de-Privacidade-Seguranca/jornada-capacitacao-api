@@ -379,7 +379,7 @@ class UserAccessProfileManagementTest extends TestCase
             ->assertUnauthorized()
             ->assertJsonPath('code', 'UNAUTHENTICATED');
 
-        // Cadastro publico com e-mail de conta excluida e recusado com 409
+        // Cadastro publico nao confirma se o e-mail de uma conta excluida ja existe
         $this->withCsrfToken()
             ->postJson('/api/auth/register', [
                 'name' => 'Novo Deletavel',
@@ -390,8 +390,10 @@ class UserAccessProfileManagementTest extends TestCase
                 'department' => 'TI',
                 'registration_number' => 'MAT-NOVA',
             ])
-            ->assertConflict()
-            ->assertJsonPath('code', 'ACCOUNT_ALREADY_EXISTS');
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('message', 'Solicitação de cadastro recebida.')
+            ->assertJsonPath('data', null);
 
         // Login recusado para usuario excluido
         $this->withCsrfToken()->postJson('/api/auth/login', [

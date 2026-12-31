@@ -242,7 +242,7 @@ class AdminResultsTest extends TestCase
         $this->actingAs($admin)
             ->getJson('/api/users/departments')
             ->assertOk()
-            ->assertJsonPath('data', ['Administracao', 'Compliance', 'Juridico', 'TI', 'Testes']);
+            ->assertJsonPath('data', ['Compliance', 'Juridico', 'TI', 'Testes']);
 
         $this->actingAs($admin)
             ->getJson('/api/users/with-results')

@@ -10,6 +10,8 @@ use Illuminate\Http\Response;
 
 class RecordJourneyCompetenciesRequest extends FormRequest
 {
+    private const MAX_COMPETENCIES_PER_REQUEST = 256;
+
     public function authorize(): bool
     {
         return true;
@@ -26,8 +28,8 @@ class RecordJourneyCompetenciesRequest extends FormRequest
     {
         return [
             'journey' => ['bail', 'required', 'regex:/^[0-9]+$/', 'integer', 'min:1'],
-            'competencies' => ['required', 'array', 'min:1'],
-            'competencies.*.competency_id' => ['required', 'integer', 'exists:TB_COMPETENCIAS,PK_COMPETENCIAS'],
+            'competencies' => ['bail', 'required', 'array', 'min:1', 'max:'.self::MAX_COMPETENCIES_PER_REQUEST],
+            'competencies.*.competency_id' => ['bail', 'required', 'integer', 'min:1', 'distinct', 'exists:TB_COMPETENCIAS,PK_COMPETENCIAS'],
             'competencies.*.is_acquired' => ['required', 'boolean'],
         ];
     }
@@ -42,8 +44,11 @@ class RecordJourneyCompetenciesRequest extends FormRequest
             'competencies.required' => 'Informe ao menos uma competencia.',
             'competencies.array' => 'As competencias devem ser informadas em uma lista.',
             'competencies.min' => 'Informe ao menos uma competencia.',
+            'competencies.max' => 'Informe no maximo 256 competencias por requisicao.',
             'competencies.*.competency_id.required' => 'O identificador da competencia e obrigatorio.',
             'competencies.*.competency_id.integer' => 'O identificador da competencia deve ser um numero inteiro.',
+            'competencies.*.competency_id.min' => 'O identificador da competencia deve ser maior que zero.',
+            'competencies.*.competency_id.distinct' => 'Cada competencia deve aparecer apenas uma vez por requisicao.',
             'competencies.*.competency_id.exists' => 'A competencia informada nao existe.',
             'competencies.*.is_acquired.required' => 'E obrigatorio informar se a competencia foi adquirida.',
             'competencies.*.is_acquired.boolean' => 'O campo is_acquired deve ser verdadeiro ou falso.',
