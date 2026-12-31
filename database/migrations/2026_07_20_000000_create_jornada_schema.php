@@ -160,18 +160,6 @@ return new class extends Migration
 
         DB::table('TB_USUARIO')->insert([
             [
-                'FK_TIPO_PERFIL' => 1,
-                'FK_TIPO_USUARIO' => 1,
-                'NO_USUARIO' => 'Administrador Sistema',
-                'NO_ORGAO_EMPRESA' => 'Jornada',
-                'NO_SETOR' => 'Administracao',
-                'NU_MATRICULA' => null,
-                'DS_EMAIL' => 'admin@jornada.local',
-                'DS_SENHA' => Hash::make('admin123'),
-                'DH_CRIADO_EM' => now(),
-                'ST_ATIVO' => 1,
-            ],
-            [
                 'FK_TIPO_PERFIL' => 3,
                 'FK_TIPO_USUARIO' => 2,
                 'NO_USUARIO' => 'Usuario Teste',

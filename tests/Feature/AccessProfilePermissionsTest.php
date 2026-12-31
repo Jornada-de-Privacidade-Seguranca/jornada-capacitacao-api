@@ -230,7 +230,7 @@ class AccessProfilePermissionsTest extends TestCase
         $this->assertSame(self::USER_PROFILE, (int) $manager->fresh()->FK_TIPO_PERFIL);
         $this->assertSame(self::USER_PROFILE, (int) $administratorChoice->fresh()->FK_TIPO_PERFIL);
         $this->assertSame(self::USER_PROFILE, (int) $withoutType->fresh()->FK_TIPO_PERFIL);
-        $this->assertDatabaseHas('TB_USUARIO', ['DS_EMAIL' => 'admin@jornada.local', 'FK_TIPO_PERFIL' => self::ADMIN_PROFILE]);
+        $this->assertDatabaseMissing('TB_USUARIO', ['DS_EMAIL' => 'admin@jornada.local']);
         $this->assertDatabaseHas('TB_USUARIO', ['DS_EMAIL' => 'user@jornada.local', 'FK_TIPO_PERFIL' => self::USER_PROFILE]);
         $this->assertDatabaseCount('TB_PERMISSOES', count(self::ALL_PERMISSIONS));
         $this->assertDatabaseCount('RL_PERMISSOES_PERFIS', 18);

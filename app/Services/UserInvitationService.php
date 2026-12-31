@@ -39,6 +39,28 @@ class UserInvitationService
             throw new AccessDeniedHttpException;
         }
 
+        return $this->createInvitation($email, $profileTypeId);
+    }
+
+    /**
+     * Provision an administrator invitation from a trusted CLI command.
+     * The recipient chooses their password through the one-time invitation flow.
+     */
+    public function provisionAdministrator(string $email): Usuario
+    {
+        return $this->createInvitation(
+            $email,
+            ProfileType::ADMIN_ID,
+            requiredExistingProfileTypeId: ProfileType::ADMIN_ID,
+        );
+    }
+
+    private function createInvitation(
+        string $email,
+        int $profileTypeId,
+        ?int $requiredExistingProfileTypeId = null,
+    ): Usuario {
+
         $mailer = (string) config('mail.default');
         if (config("mail.mailers.{$mailer}.transport") === 'log') {
             throw new RuntimeException('Invitation links cannot be sent through the log mailer.');
@@ -48,14 +70,16 @@ class UserInvitationService
         $token = Str::random(64);
 
         try {
-            $user = DB::transaction(function () use ($email, $token, $profileTypeId): Usuario {
+            $user = DB::transaction(function () use ($email, $token, $profileTypeId, $requiredExistingProfileTypeId): Usuario {
                 $existing = $this->userRepository->findByEmailForUpdate($email);
 
-                if ($existing !== null && ! $this->isPendingInvitation($existing)) {
+                if ($existing !== null && (! $this->isPendingInvitation($existing)
+                    || ($requiredExistingProfileTypeId !== null
+                        && (int) $existing->FK_TIPO_PERFIL !== $requiredExistingProfileTypeId))) {
                     throw new AccountAlreadyExistsException;
                 }
 
-                if ($existing !== null) {
+                if ($existing !== null && (int) $existing->FK_TIPO_PERFIL !== $profileTypeId) {
                     $this->userRepository->update($existing, ['FK_TIPO_PERFIL' => $profileTypeId]);
                 }
 
