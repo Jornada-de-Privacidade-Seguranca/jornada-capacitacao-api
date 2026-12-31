@@ -45,8 +45,7 @@ class UserInvitationService
     /**
      * Provision an administrator invitation from a trusted CLI command.
      * The recipient chooses their password through the one-time invitation flow.
-     */
-    /**
+     *
      * @return array{user: Usuario, invitation_url: string}
      */
     public function provisionAdministrator(string $email): array
