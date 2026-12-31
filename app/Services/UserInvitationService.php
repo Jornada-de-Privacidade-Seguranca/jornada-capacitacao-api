@@ -4,7 +4,6 @@ namespace App\Services;
 
 use App\Exceptions\AccountAlreadyExistsException;
 use App\Exceptions\InvalidInvitationTokenException;
-use App\Mail\UserInvitationMail;
 use App\Models\ProfileType;
 use App\Models\Usuario;
 use App\Repositories\Contracts\PasswordResetTokenRepositoryInterface;
@@ -13,9 +12,7 @@ use Illuminate\Database\QueryException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
-use RuntimeException;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 
 class UserInvitationService
@@ -33,7 +30,10 @@ class UserInvitationService
         private readonly PasswordResetTokenRepositoryInterface $tokenRepository,
     ) {}
 
-    public function invite(Usuario $inviter, string $email, int $profileTypeId = ProfileType::USER_ID): Usuario
+    /**
+     * @return array{user: Usuario, invitation_url: string}
+     */
+    public function invite(Usuario $inviter, string $email, int $profileTypeId = ProfileType::USER_ID): array
     {
         if ($profileTypeId !== ProfileType::USER_ID && ! $inviter->hasPermission('users.change_profile')) {
             throw new AccessDeniedHttpException;
@@ -45,8 +45,10 @@ class UserInvitationService
     /**
      * Provision an administrator invitation from a trusted CLI command.
      * The recipient chooses their password through the one-time invitation flow.
+     *
+     * @return array{user: Usuario, invitation_url: string}
      */
-    public function provisionAdministrator(string $email): Usuario
+    public function provisionAdministrator(string $email): array
     {
         return $this->createInvitation(
             $email,
@@ -59,13 +61,7 @@ class UserInvitationService
         string $email,
         int $profileTypeId,
         ?int $requiredExistingProfileTypeId = null,
-    ): Usuario {
-
-        $mailer = (string) config('mail.default');
-        if (config("mail.mailers.{$mailer}.transport") === 'log') {
-            throw new RuntimeException('Invitation links cannot be sent through the log mailer.');
-        }
-
+    ): array {
         $email = mb_strtolower(trim($email));
         $token = Str::random(64);
 
@@ -115,10 +111,10 @@ class UserInvitationService
                 'token' => $token,
             ]);
 
-        $expiresInMinutes = (int) config('auth.passwords.users.expire', 60);
-        Mail::to($email)->send(new UserInvitationMail($email, $invitationUrl, $expiresInMinutes));
-
-        return $user;
+        return [
+            'user' => $user,
+            'invitation_url' => $invitationUrl,
+        ];
     }
 
     public function validateToken(string $email, string $token): bool

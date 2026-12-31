@@ -22,7 +22,7 @@ class UserInvitationController
     public function store(CreateUserInvitationRequest $request): JsonResponse
     {
         try {
-            $user = $this->service->invite(
+            $invitation = $this->service->invite(
                 $request->user(),
                 $request->validated('email'),
                 (int) $request->validated('profile_type_id'),
@@ -42,15 +42,18 @@ class UserInvitationController
             );
         } catch (Throwable) {
             return ApiResponse::error(
-                message: 'Nao foi possivel enviar o convite no momento.',
+                message: 'Nao foi possivel criar o convite no momento.',
                 status: Response::HTTP_INTERNAL_SERVER_ERROR,
                 code: 'USER_INVITATION_FAILED',
             );
         }
 
         return ApiResponse::success(
-            data: (new InvitedUserResource($user))->resolve(),
-            message: 'Convite enviado com sucesso.',
+            data: array_merge(
+                (new InvitedUserResource($invitation['user']))->resolve(),
+                ['invitation_url' => $invitation['invitation_url']],
+            ),
+            message: 'Link de convite criado com sucesso. Copie e compartilhe com o usuario.',
             status: Response::HTTP_CREATED,
         );
     }

@@ -9,9 +9,9 @@ use Throwable;
 
 class ProvisionAdministratorCommand extends Command
 {
-    protected $signature = 'jornada:provision-admin {email : Email address that will receive the one-time administrator invitation}';
+    protected $signature = 'jornada:provision-admin {email : Email address for the one-time administrator invitation}';
 
-    protected $description = 'Send a one-time invitation to provision an administrator account';
+    protected $description = 'Create and display a one-time administrator invitation link';
 
     public function handle(UserInvitationService $userInvitationService): int
     {
@@ -23,18 +23,19 @@ class ProvisionAdministratorCommand extends Command
         }
 
         try {
-            $userInvitationService->provisionAdministrator($email);
+            $invitation = $userInvitationService->provisionAdministrator($email);
         } catch (AccountAlreadyExistsException) {
             $this->error('Já existe uma conta para esse e-mail. Use um endereço exclusivo para o novo administrador.');
 
             return self::FAILURE;
         } catch (Throwable) {
-            $this->error('Não foi possível enviar o convite administrativo. Verifique a configuração de e-mail e tente novamente.');
+            $this->error('Não foi possível criar o convite administrativo.');
 
             return self::FAILURE;
         }
 
-        $this->info("Convite administrativo enviado para {$email}. A pessoa definirá a própria senha antes da ativação.");
+        $this->info("Convite administrativo criado para {$email}. Copie o link abaixo e compartilhe com a pessoa:");
+        $this->line($invitation['invitation_url']);
 
         return self::SUCCESS;
     }

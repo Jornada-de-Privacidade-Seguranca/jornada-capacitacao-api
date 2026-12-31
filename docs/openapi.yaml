@@ -26,8 +26,8 @@ paths:
     post:
       tags:
         - Auth
-      summary: Convida usuario por e-mail para definir a senha inicial
-      description: Exige sessao autenticada, permissao users.register e CSRF. O perfil de acesso e Usuário (id 3) por padrao; para escolher outro perfil, o solicitante tambem precisa da permissao users.change_profile. Se ja houver convite pendente, um novo token substitui o anterior e atualiza o perfil de acesso. A conta e criada como usuario comum inativo, com TP_ATIVACAO igual a 2. O e-mail contem link para a tela do frontend, fora do escopo desta API. Aceita no maximo 10 requisicoes por minuto por usuario autenticado.
+      summary: Cria convite copiavel para definir a senha inicial
+      description: Exige sessao autenticada, permissao users.register e CSRF. O perfil de acesso e Usuario (id 3) por padrao; para escolher outro perfil, o solicitante tambem precisa da permissao users.change_profile. A resposta desta acao retorna o link de uso unico para copia e compartilhamento manual; ele nao e enviado por e-mail, persistido em claro nem registrado em logs. Se ja houver convite pendente, um novo token substitui o anterior e atualiza o perfil de acesso. A conta e criada como usuario comum inativo, com TP_ATIVACAO igual a 2. O token e armazenado somente como hash, expira conforme auth.passwords.users.expire (60 minutos por padrao) e e consumido uma unica vez. Aceita no maximo 10 requisicoes por minuto por usuario autenticado.
       operationId: inviteUserByEmail
       security:
         - sessionAuth: []
@@ -46,11 +46,11 @@ paths:
                   profile_type_id: 2
       responses:
         "201":
-          description: Convite enviado com conta pendente
+          description: Convite criado com conta pendente e link de uso unico para compartilhamento manual
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/UserInvitationResponse"
+                $ref: "#/components/schemas/CreatedUserInvitationResponse"
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
@@ -80,7 +80,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/StandardError"
         "500":
-          description: O convite ou o e-mail nao pode ser preparado ou enviado
+          description: Nao foi possivel criar o convite
           content:
             application/json:
               schema:
@@ -4851,7 +4851,7 @@ components:
           example: true
         message:
           type: string
-          example: Convite enviado com sucesso.
+          example: Senha inicial definida e conta ativada com sucesso.
         data:
           type: object
           required:
@@ -4882,6 +4882,53 @@ components:
               enum:
                 - active
                 - pending_initial_password
+    CreatedUserInvitationResponse:
+      type: object
+      required:
+        - success
+        - message
+        - data
+      properties:
+        success:
+          type: boolean
+          const: true
+        message:
+          type: string
+          example: Link de convite criado com sucesso. Copie e compartilhe com o usuario.
+        data:
+          type: object
+          required:
+            - id
+            - email
+            - user_type_id
+            - profile_type_id
+            - active_status
+            - account_status
+            - invitation_url
+          properties:
+            id:
+              type: integer
+            email:
+              type: string
+              format: email
+            user_type_id:
+              type: integer
+              const: 2
+            profile_type_id:
+              type: integer
+              description: Perfil de acesso atribuido no convite (padrao Usuario).
+              example: 3
+            active_status:
+              type: integer
+              const: 2
+            account_status:
+              type: string
+              const: pending_initial_password
+            invitation_url:
+              type: string
+              format: uri
+              description: Link com token de uso unico retornado apenas nesta resposta autorizada; copia-lo e compartilha-lo manualmente.
+              example: https://frontend.example.test/definir-senha-inicial?email=maria.silva%40example.com&token=token-aleatorio
     UserInvitationValidationResponse:
       type: object
       required:

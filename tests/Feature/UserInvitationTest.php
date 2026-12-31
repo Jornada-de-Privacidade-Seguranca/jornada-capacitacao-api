@@ -2,31 +2,31 @@
 
 namespace Tests\Feature;
 
-use App\Mail\UserInvitationMail;
 use App\Models\Usuario;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
+use Mockery;
+use Psr\Log\LoggerInterface;
 use Tests\TestCase;
 
 class UserInvitationTest extends TestCase
 {
     use RefreshDatabase;
 
-    protected function setUp(): void
-    {
-        parent::setUp();
-        Mail::fake();
-    }
-
-    public function test_administrator_creates_a_pending_common_user_and_emails_a_hashed_one_time_token(): void
+    public function test_authorized_invitation_returns_a_copyable_one_time_link_and_stores_only_a_hash(): void
     {
         $admin = $this->user('Administrator', 'admin@example.com', 1, 1);
+        $logger = Mockery::mock(LoggerInterface::class);
+        foreach (['emergency', 'alert', 'critical', 'error', 'warning', 'notice', 'info', 'debug', 'log'] as $level) {
+            $logger->shouldNotReceive($level);
+        }
+        Log::swap($logger);
 
-        $this->actingAs($admin)
+        $response = $this->actingAs($admin)
             ->postJsonWithCsrf('/api/admin/user-invitations', ['email' => 'NEW.USER@example.com'])
             ->assertCreated()
             ->assertJsonPath('success', true)
@@ -35,7 +35,12 @@ class UserInvitationTest extends TestCase
             ->assertJsonPath('data.profile_type_id', 3)
             ->assertJsonPath('data.active_status', 2)
             ->assertJsonPath('data.account_status', 'pending_initial_password')
-            ->assertJsonMissingPath('data.token');
+            ->assertJsonPath('message', 'Link de convite criado com sucesso. Copie e compartilhe com o usuario.')
+            ->assertJsonStructure(['data' => ['invitation_url']]);
+        $this->assertStringStartsWith(
+            'http://localhost:3000/definir-senha-inicial?',
+            (string) $response->json('data.invitation_url'),
+        );
 
         $user = Usuario::query()->where('DS_EMAIL', 'new.user@example.com')->firstOrFail();
         $this->assertDatabaseHas('TB_USUARIO', [
@@ -51,10 +56,10 @@ class UserInvitationTest extends TestCase
         $this->assertNotNull($record);
         $this->assertNotSame('plain-token', $record->token);
 
-        $invitationToken = $this->sentInvitationToken();
+        parse_str((string) parse_url((string) $response->json('data.invitation_url'), PHP_URL_QUERY), $query);
+        $invitationToken = (string) ($query['token'] ?? '');
         $this->assertNotSame('', $invitationToken);
         $this->assertTrue(Hash::check($invitationToken, $record->token));
-        Mail::assertSent(UserInvitationMail::class, fn (UserInvitationMail $mail): bool => $mail->email === 'new.user@example.com');
     }
 
     public function test_invitation_authorization_uses_the_users_register_permission(): void
@@ -79,7 +84,8 @@ class UserInvitationTest extends TestCase
         $this->actingAs($nonAdministratorWithRegistrationPermission)
             ->postJsonWithCsrf('/api/admin/user-invitations', ['email' => 'new.user@example.com'])
             ->assertCreated()
-            ->assertJsonPath('success', true);
+            ->assertJsonPath('success', true)
+            ->assertJsonStructure(['data' => ['invitation_url']]);
 
         $userWithoutRegistrationPermission = $this->user(
             'Common User',
@@ -143,7 +149,6 @@ class UserInvitationTest extends TestCase
             'FK_TIPO_PERFIL' => 3,
         ]);
 
-        Mail::fake();
         $this->actingAs($admin)
             ->postJsonWithCsrf('/api/admin/user-invitations', [
                 'email' => 'new.user@example.com',
@@ -212,18 +217,13 @@ class UserInvitationTest extends TestCase
             ->assertConflict()
             ->assertJsonPath('code', 'ACCOUNT_ALREADY_EXISTS');
 
-        Mail::assertNothingSent();
     }
 
     public function test_resending_an_invitation_invalidates_the_previous_token(): void
     {
         $admin = $this->user('Administrator', 'admin@example.com', 1, 1);
-        $this->invite($admin, 'new.user@example.com');
-        $previousToken = $this->sentInvitationToken();
-
-        Mail::fake();
-        $this->invite($admin, 'NEW.USER@example.com');
-        $currentToken = $this->sentInvitationToken();
+        $previousToken = $this->invite($admin, 'new.user@example.com');
+        $currentToken = $this->invite($admin, 'NEW.USER@example.com');
 
         $this->assertNotSame($previousToken, $currentToken);
         $this->assertSame(1, Usuario::query()->where('DS_EMAIL', 'new.user@example.com')->count());
@@ -246,8 +246,7 @@ class UserInvitationTest extends TestCase
     public function test_invitation_token_expires_after_the_configured_period(): void
     {
         $admin = $this->user('Administrator', 'admin@example.com', 1, 1);
-        $this->invite($admin, 'new.user@example.com');
-        $token = $this->sentInvitationToken();
+        $token = $this->invite($admin, 'new.user@example.com');
         DB::table('password_reset_tokens')->where('email', 'new.user@example.com')
             ->update(['created_at' => now()->subMinutes(61)]);
 
@@ -270,8 +269,7 @@ class UserInvitationTest extends TestCase
     public function test_valid_invitation_sets_the_initial_password_activates_user_and_consumes_token(): void
     {
         $admin = $this->user('Administrator', 'admin@example.com', 1, 1);
-        $this->invite($admin, 'new.user@example.com');
-        $token = $this->sentInvitationToken();
+        $token = $this->invite($admin, 'new.user@example.com');
 
         $this->postJson('/api/auth/invitations/complete', $this->completionPayload($token))
             ->assertOk()
@@ -310,7 +308,7 @@ class UserInvitationTest extends TestCase
             ->assertJsonPath('code', 'INVALID_INVITATION_TOKEN');
 
         $this->postJson('/api/auth/invitations/complete', $this->completionPayload(
-            $this->sentInvitationToken(),
+            $this->invite($admin, 'new.user@example.com'),
             ['password_confirmation' => 'SenhasDiferentes123'],
         ))
             ->assertUnprocessable()
@@ -328,8 +326,7 @@ class UserInvitationTest extends TestCase
     public function test_completion_requires_valid_registration_details_and_keeps_token_valid(): void
     {
         $admin = $this->user('Administrator', 'admin@example.com', 1, 1);
-        $this->invite($admin, 'new.user@example.com');
-        $token = $this->sentInvitationToken();
+        $token = $this->invite($admin, 'new.user@example.com');
 
         $this->postJson('/api/auth/invitations/complete', $this->completionPayload($token, [
             'name' => 'Maria',
@@ -387,69 +384,15 @@ class UserInvitationTest extends TestCase
             ->assertJsonPath('code', 'TOO_MANY_ATTEMPTS');
     }
 
-    public function test_invitation_is_not_created_when_mail_transport_would_log_the_token(): void
+    private function invite(Usuario $admin, string $email): string
     {
-        $admin = $this->user('Administrator', 'admin@example.com', 1, 1);
-        config([
-            'mail.default' => 'log',
-            'mail.mailers.log.transport' => 'log',
-        ]);
-
-        $this->actingAs($admin)
-            ->postJsonWithCsrf('/api/admin/user-invitations', ['email' => 'new.user@example.com'])
-            ->assertInternalServerError()
-            ->assertJsonPath('code', 'USER_INVITATION_FAILED');
-
-        $this->assertDatabaseMissing('TB_USUARIO', ['DS_EMAIL' => 'new.user@example.com']);
-        $this->assertDatabaseMissing('password_reset_tokens', ['email' => 'new.user@example.com']);
-        Mail::assertNothingSent();
-    }
-
-    public function test_failed_invitation_email_can_be_reissued(): void
-    {
-        $admin = $this->user('Administrator', 'admin@example.com', 1, 1);
-        $mailManager = app('mail.manager');
-        Mail::shouldReceive('to')
-            ->once()
-            ->with('new.user@example.com')
-            ->andThrow(new \RuntimeException('SMTP unavailable'));
-
-        $this->actingAs($admin)
-            ->postJsonWithCsrf('/api/admin/user-invitations', ['email' => 'new.user@example.com'])
-            ->assertInternalServerError()
-            ->assertJsonPath('code', 'USER_INVITATION_FAILED');
-
-        $this->assertDatabaseHas('TB_USUARIO', [
-            'DS_EMAIL' => 'new.user@example.com',
-            'ST_ATIVO' => 2,
-            'TP_ATIVACAO' => 2,
-        ]);
-        $this->assertDatabaseHas('password_reset_tokens', ['email' => 'new.user@example.com']);
-
-        Mail::swap($mailManager);
-        Mail::fake();
-        $this->invite($admin, 'new.user@example.com');
-        Mail::assertSent(UserInvitationMail::class);
-    }
-
-    private function invite(Usuario $admin, string $email): void
-    {
-        $this->actingAs($admin)
+        $response = $this->actingAs($admin)
             ->postJsonWithCsrf('/api/admin/user-invitations', ['email' => $email])
-            ->assertCreated();
-    }
+            ->assertCreated()
+            ->assertJsonStructure(['data' => ['invitation_url']]);
+        parse_str((string) parse_url((string) $response->json('data.invitation_url'), PHP_URL_QUERY), $query);
 
-    private function sentInvitationToken(): string
-    {
-        $token = '';
-        Mail::assertSent(UserInvitationMail::class, function (UserInvitationMail $mail) use (&$token): bool {
-            parse_str((string) parse_url($mail->invitationUrl, PHP_URL_QUERY), $query);
-            $token = (string) ($query['token'] ?? '');
-
-            return true;
-        });
-
-        return $token;
+        return (string) ($query['token'] ?? '');
     }
 
     private function completionPayload(string $token, array $overrides = []): array
