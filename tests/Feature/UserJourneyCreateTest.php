@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Journey;
+use App\Models\Usuario;
 use App\Services\JourneyService;
 use Exception;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -81,23 +82,95 @@ class UserJourneyCreateTest extends TestCase
         $this->assertDatabaseCount('TB_JORNADA', 1);
     }
 
-    public function test_administrator_cannot_start_a_users_first_journey_without_profile_selection(): void
+    public function test_administrator_can_assign_any_profile_before_user_selects_an_initial_profile(): void
     {
         $admin = $this->activeUser('Admin Sistema', 1);
         $user = $this->activeUser('Joao Souza', 2);
         $profile = $this->journeyProfile('Seguranca');
 
-        $this->actingAs($admin)->withCsrfToken()
+        $response = $this->actingAs($admin)->withCsrfToken()
             ->postJson("/api/users/{$user->PK_USUARIO}/journeys", [
                 'journey_profile_id' => $profile->PK_PERFIS_JORNADA,
             ])
+            ->assertCreated()
+            ->assertJsonPath('data.origin', 'assigned')
+            ->assertJsonPath('data.journey_profile.id', $profile->PK_PERFIS_JORNADA);
+
+        $this->assertDatabaseHas('TB_JORNADA', [
+            'FK_USUARIO' => $user->PK_USUARIO,
+            'FK_PERFIS_JORNADA' => $profile->PK_PERFIS_JORNADA,
+            'TP_JORNADA_ATRIBUIDA' => Journey::ATTRIBUTION_ADMIN,
+        ]);
+        $this->assertDatabaseHas('TB_USUARIO', [
+            'PK_USUARIO' => $user->PK_USUARIO,
+            'FK_PERFIL_JORNADA' => null,
+        ]);
+        $this->assertNotNull($response->json('data.id'));
+    }
+
+    public function test_manager_can_assign_any_profile_before_user_selects_an_initial_profile(): void
+    {
+        $manager = Usuario::create([
+            'FK_TIPO_PERFIL' => 2,
+            'FK_TIPO_USUARIO' => 2,
+            'NO_USUARIO' => 'Gestor Jornada',
+            'DS_EMAIL' => 'gestor.jornada@example.com',
+            'ST_ATIVO' => 1,
+        ]);
+        $user = $this->activeUser('Joao Souza', 2);
+        $profile = $this->journeyProfile('Seguranca');
+
+        $this->actingAs($manager)->withCsrfToken()
+            ->postJson("/api/users/{$user->PK_USUARIO}/journeys", [
+                'journey_profile_id' => $profile->PK_PERFIS_JORNADA,
+            ])
+            ->assertCreated()
+            ->assertJsonPath('data.origin', 'assigned');
+
+        $this->assertDatabaseHas('TB_JORNADA', [
+            'FK_USUARIO' => $user->PK_USUARIO,
+            'FK_PERFIS_JORNADA' => $profile->PK_PERFIS_JORNADA,
+            'TP_JORNADA_ATRIBUIDA' => Journey::ATTRIBUTION_ADMIN,
+        ]);
+    }
+
+    public function test_admin_assignment_does_not_consume_the_users_own_first_journey_selection(): void
+    {
+        $admin = $this->activeUser('Admin Sistema', 1);
+        $user = $this->activeUser('Joao Souza', 2);
+        $assignedProfile = $this->journeyProfile('Seguranca');
+        $selectedProfile = $this->journeyProfile('Privacidade');
+
+        $assignedResponse = $this->actingAs($admin)->withCsrfToken()
+            ->postJson("/api/users/{$user->PK_USUARIO}/journeys", [
+                'journey_profile_id' => $assignedProfile->PK_PERFIS_JORNADA,
+            ])
+            ->assertCreated();
+
+        Journey::query()->whereKey($assignedResponse->json('data.id'))->update(['DH_FIM' => now()]);
+
+        $this->actingAs($user)->withCsrfToken()
+            ->postJson("/api/users/{$user->PK_USUARIO}/journeys", [
+                'journey_profile_id' => $selectedProfile->PK_PERFIS_JORNADA,
+            ])
             ->assertUnprocessable()
-            ->assertJsonPath('success', false)
             ->assertJsonPath('code', 'JOURNEY_PROFILE_SELECTION_REQUIRED');
 
-        $this->assertDatabaseMissing('TB_JORNADA', [
-            'FK_USUARIO' => $user->PK_USUARIO,
-        ]);
+        $this->selectJourneyProfile($user, $selectedProfile);
+
+        $this->actingAs($user)->withCsrfToken()
+            ->postJson("/api/users/{$user->PK_USUARIO}/journeys", [
+                'journey_profile_id' => $assignedProfile->PK_PERFIS_JORNADA,
+            ])
+            ->assertUnprocessable()
+            ->assertJsonPath('code', 'JOURNEY_PROFILE_MISMATCH');
+
+        $this->actingAs($user)->withCsrfToken()
+            ->postJson("/api/users/{$user->PK_USUARIO}/journeys", [
+                'journey_profile_id' => $selectedProfile->PK_PERFIS_JORNADA,
+            ])
+            ->assertCreated()
+            ->assertJsonPath('data.origin', 'self_started');
     }
 
     public function test_common_user_cannot_start_journey_for_another_user(): void

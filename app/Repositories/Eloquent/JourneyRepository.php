@@ -220,18 +220,26 @@ class JourneyRepository implements JourneyRepositoryInterface
             ->exists();
     }
 
-    public function hasAnyJourney(int $userId): bool
+    public function hasOwnJourney(int $userId): bool
     {
         return Journey::query()
             ->where('FK_USUARIO', $userId)
+            ->where(function (Builder $query): void {
+                $query->whereNull('TP_JORNADA_ATRIBUIDA')
+                    ->orWhere('TP_JORNADA_ATRIBUIDA', Journey::ATTRIBUTION_SELF);
+            })
             ->exists();
     }
 
-    public function hasJourneyForProfile(int $userId, int $journeyProfileId): bool
+    public function hasOwnJourneyForProfile(int $userId, int $journeyProfileId): bool
     {
         return Journey::query()
             ->where('FK_USUARIO', $userId)
             ->where('FK_PERFIS_JORNADA', $journeyProfileId)
+            ->where(function (Builder $query): void {
+                $query->whereNull('TP_JORNADA_ATRIBUIDA')
+                    ->orWhere('TP_JORNADA_ATRIBUIDA', Journey::ATTRIBUTION_SELF);
+            })
             ->exists();
     }
 

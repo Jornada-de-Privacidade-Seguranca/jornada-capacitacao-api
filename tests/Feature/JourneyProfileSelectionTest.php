@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Journey;
 use App\Models\JourneyProfile;
 use App\Models\KnowledgeDomain;
 use App\Models\Usuario;
@@ -85,6 +86,29 @@ class JourneyProfileSelectionTest extends TestCase
             'PK_USUARIO' => $user->PK_USUARIO,
             'FK_PERFIL_JORNADA' => $firstProfile->PK_PERFIS_JORNADA,
         ]);
+    }
+
+    public function test_assigned_journey_does_not_lock_the_users_initial_profile_selection(): void
+    {
+        $initialProfile = $this->journeyProfile('Privacidade');
+        $assignedProfile = $this->journeyProfile('Seguranca');
+        $user = $this->activeUser('Maria Silva');
+        $admin = $this->activeUser('Admin Sistema', 1);
+        $this->selectProfile($user, $initialProfile);
+        $user->journeys()->create([
+            'FK_USUARIO_ATRIBUIU' => $admin->PK_USUARIO,
+            'FK_PERFIS_JORNADA' => $initialProfile->PK_PERFIS_JORNADA,
+            'TP_JORNADA_ATRIBUIDA' => Journey::ATTRIBUTION_ADMIN,
+            'DH_CRIADO_EM' => '2026-08-01 09:00:00',
+            'DH_FIM' => null,
+        ]);
+
+        $this->actingAs($user)->withCsrfToken()
+            ->putJson('/api/me/journey-profile', [
+                'journey_profile_id' => $assignedProfile->PK_PERFIS_JORNADA,
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.journey_profile_id', $assignedProfile->PK_PERFIS_JORNADA);
     }
 
     public function test_it_rejects_unknown_journey_profiles(): void

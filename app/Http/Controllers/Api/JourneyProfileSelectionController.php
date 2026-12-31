@@ -32,7 +32,7 @@ class JourneyProfileSelectionController
         } catch (JourneyProfileSelectionException $exception) {
             [$message, $status, $code, $errors] = match ($exception->reason) {
                 JourneyProfileSelectionException::LOCKED => [
-                    'O perfil inicial nao pode ser alterado depois de iniciar uma jornada.',
+                    'O perfil inicial nao pode ser alterado depois de iniciar uma jornada propria.',
                     Response::HTTP_CONFLICT,
                     'JOURNEY_PROFILE_SELECTION_LOCKED',
                     [],
