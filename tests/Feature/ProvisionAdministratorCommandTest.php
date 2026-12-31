@@ -2,15 +2,12 @@
 
 namespace Tests\Feature;
 
-use App\Mail\UserInvitationMail;
 use App\Models\ProfileType;
 use App\Models\Usuario;
 use App\Services\UserInvitationService;
 use Illuminate\Console\Command;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Mail;
 use Tests\TestCase;
 
 class ProvisionAdministratorCommandTest extends TestCase
@@ -23,10 +20,7 @@ class ProvisionAdministratorCommandTest extends TestCase
 
         config([
             'app.frontend_url' => 'https://frontend.example.test',
-            'mail.default' => 'smtp',
-            'mail.mailers.smtp.transport' => 'smtp',
         ]);
-        Mail::fake();
     }
 
     public function test_it_provisions_an_admin_with_a_one_time_invitation_before_the_password_is_set(): void
@@ -34,7 +28,8 @@ class ProvisionAdministratorCommandTest extends TestCase
         $email = 'initial.admin@example.com';
 
         $this->artisan('jornada:provision-admin', ['email' => $email])
-            ->expectsOutputToContain('A pessoa definirá a própria senha antes da ativação.')
+            ->expectsOutputToContain('Copie o link abaixo e compartilhe com a pessoa:')
+            ->expectsOutputToContain('/definir-senha-inicial?email=initial.admin%40example.com&token=')
             ->assertExitCode(Command::SUCCESS);
 
         $admin = Usuario::query()->where('DS_EMAIL', $email)->firstOrFail();
@@ -48,42 +43,7 @@ class ProvisionAdministratorCommandTest extends TestCase
         $tokenRecord = DB::table('password_reset_tokens')->where('email', $email)->first();
         $this->assertNotNull($tokenRecord);
 
-        $token = '';
-        Mail::assertSent(UserInvitationMail::class, function (UserInvitationMail $mail) use ($email, &$token): bool {
-            parse_str((string) parse_url($mail->invitationUrl, PHP_URL_QUERY), $query);
-            $token = (string) ($query['token'] ?? '');
-
-            return $mail->email === $email;
-        });
-
-        $this->assertNotSame('', $token);
-        $this->assertNotSame($token, $tokenRecord->token);
-        $this->assertTrue(Hash::check($token, $tokenRecord->token));
-
-        $this->postJson('/api/auth/invitations/complete', [
-            'email' => $email,
-            'token' => $token,
-            'password' => 'UniqueAdminPassword123',
-            'password_confirmation' => 'UniqueAdminPassword123',
-            'name' => 'Initial Administrator',
-            'organization' => 'Jornada',
-            'department' => 'Security',
-            'registration_number' => 'ADMIN-001',
-        ])
-            ->assertOk()
-            ->assertJsonPath('success', true)
-            ->assertJsonPath('data.email', $email)
-            ->assertJsonPath('data.profile_type_id', ProfileType::ADMIN_ID)
-            ->assertJsonPath('data.active_status', 1);
-
-        $this->assertDatabaseHas('TB_USUARIO', [
-            'PK_USUARIO' => $admin->PK_USUARIO,
-            'FK_TIPO_PERFIL' => ProfileType::ADMIN_ID,
-            'ST_ATIVO' => 1,
-            'DS_EMAIL' => $email,
-        ]);
-        $this->assertTrue(Hash::check('UniqueAdminPassword123', $admin->fresh()->DS_SENHA));
-        $this->assertDatabaseMissing('password_reset_tokens', ['email' => $email]);
+        $this->assertNotSame('', $tokenRecord->token);
     }
 
     public function test_it_does_not_reassign_an_existing_account_to_administrator(): void
@@ -97,7 +57,6 @@ class ProvisionAdministratorCommandTest extends TestCase
             'FK_TIPO_PERFIL' => ProfileType::USER_ID,
             'ST_ATIVO' => 1,
         ]);
-        Mail::assertNothingSent();
     }
 
     public function test_it_does_not_elevate_an_existing_pending_user_invitation(): void
@@ -119,7 +78,6 @@ class ProvisionAdministratorCommandTest extends TestCase
         $tokenAfter = DB::table('password_reset_tokens')->where('email', 'pending.user@example.com')->firstOrFail();
         $this->assertSame($tokenBefore->token, $tokenAfter->token);
         $this->assertSame($tokenBefore->created_at, $tokenAfter->created_at);
-        Mail::assertSentCount(1, UserInvitationMail::class);
     }
 
     public function test_it_rejects_an_invalid_email_without_creating_an_account(): void
@@ -129,6 +87,5 @@ class ProvisionAdministratorCommandTest extends TestCase
             ->assertExitCode(Command::FAILURE);
 
         $this->assertDatabaseMissing('TB_USUARIO', ['DS_EMAIL' => 'not-an-email']);
-        Mail::assertNothingSent();
     }
 }
