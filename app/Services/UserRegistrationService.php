@@ -18,6 +18,7 @@ class UserRegistrationService
     public function register(array $data): Usuario
     {
         $email = strtolower(trim($data['email']));
+        $passwordHash = Hash::make($data['password']);
 
         if ($this->userRepository->existsByEmail($email)) {
             throw new AccountAlreadyExistsException;
@@ -36,7 +37,7 @@ class UserRegistrationService
                 'NO_SETOR' => trim($data['department']),
                 'NU_MATRICULA' => $registrationNumber,
                 'DS_EMAIL' => $email,
-                'DS_SENHA' => Hash::make($data['password']),
+                'DS_SENHA' => $passwordHash,
                 'ST_ATIVO' => self::STATUS_PENDING_ACTIVATION,
             ]);
         } catch (QueryException $exception) {
