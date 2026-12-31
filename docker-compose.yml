@@ -19,7 +19,7 @@ services:
       DB_PORT: 5432
       DB_DATABASE: jornada
       DB_USERNAME: jornada
-      DB_PASSWORD: secret
+      DB_PASSWORD: "${DB_PASSWORD:-secret}"
       MAIL_MAILER: smtp
       MAIL_HOST: mailpit
       MAIL_PORT: 1025
@@ -47,11 +47,11 @@ services:
     container_name: jornada-api-db
     restart: unless-stopped
     ports:
-      - "5432:5432"
+      - "${DB_BIND_ADDRESS:-127.0.0.1}:${DB_FORWARD_PORT:-5432}:5432"
     environment:
       POSTGRES_DB: jornada
       POSTGRES_USER: jornada
-      POSTGRES_PASSWORD: secret
+      POSTGRES_PASSWORD: "${DB_PASSWORD:-secret}"
     volumes:
       - postgres-data:/var/lib/postgresql/data
     networks:
