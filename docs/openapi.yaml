@@ -1469,7 +1469,7 @@ paths:
       tags:
         - Auth
       summary: Seleciona o perfil de jornada inicial do usuario autenticado
-      description: Persiste o perfil que deve ser usado na primeira jornada. A selecao pode ser atualizada ate o usuario iniciar sua primeira jornada. Requer sessao autenticada e token CSRF.
+      description: Persiste o perfil que deve ser usado na primeira jornada iniciada pelo proprio usuario. A selecao pode ser atualizada ate ele iniciar uma jornada propria; jornadas atribuidas por administradores ou gestores nao contam como primeira jornada propria e nao bloqueiam a selecao. Requer sessao autenticada e token CSRF.
       operationId: selectInitialJourneyProfile
       security:
         - sessionAuth: []
@@ -1524,7 +1524,7 @@ paths:
                     errors: []
                     code: JOURNEY_PROFILE_NOT_FOUND
         "409":
-          description: Selecao bloqueada depois do inicio de uma jornada
+          description: Selecao bloqueada depois do inicio de uma jornada propria
           content:
             application/json:
               schema:
@@ -1533,7 +1533,7 @@ paths:
                 locked:
                   value:
                     success: false
-                    message: O perfil inicial nao pode ser alterado depois de iniciar uma jornada.
+                    message: O perfil inicial nao pode ser alterado depois de iniciar uma jornada propria.
                     errors: []
                     code: JOURNEY_PROFILE_SELECTION_LOCKED
         "419":
@@ -1988,7 +1988,7 @@ paths:
       tags:
         - Journeys
       summary: Inicia uma nova jornada para um usuario
-      description: Registra uma jornada para o usuario informado. A primeira jornada exige o perfil de jornada selecionado na conta; contas com historico de jornadas podem iniciar outros perfis sem selecao previa. O usuario pode ter no maximo uma jornada em andamento, independentemente do perfil. Administradores e gestores com journeys.assign podem atribuir uma jornada enquanto o usuario conclui uma jornada iniciada por ele; ela fica pendente e se torna a proxima obrigatoria quando a jornada atual for finalizada. Uma jornada atribuida pendente ou em andamento bloqueia novo inicio proprio e outra atribuicao. Usuarios comuns so podem iniciar jornadas para si mesmos. Dados gerais (experiencia profissional, atuacao de perfil, proficiencia em ingles), cursos, certificacoes e competencias sao preenchidos depois, em etapas proprias (ver PATCH /journeys/{journey}/answers, POST /journeys/{journey}/courses, POST /journeys/{journey}/certifications e POST /journeys/{journey}/competencies). Para testar no Swagger local, faca login antes em /auth/login usando o token retornado por /auth/csrf-token; nao cole manualmente o cookie no botao Authorize.
+      description: Registra uma jornada para o usuario informado. A primeira jornada iniciada pelo proprio usuario exige o perfil selecionado na conta; uma jornada atribuida por administrador ou gestor nao conta como essa primeira jornada propria, nao exige selecao previa e pode usar qualquer perfil. A selecao continua obrigatoria e aplicada quando o usuario iniciar sua primeira jornada propria. O usuario pode ter no maximo uma jornada em andamento, independentemente do perfil. Administradores e gestores com journeys.assign podem atribuir uma jornada enquanto o usuario conclui uma jornada iniciada por ele; ela fica pendente e se torna a proxima obrigatoria quando a jornada atual for finalizada. Uma jornada atribuida pendente ou em andamento bloqueia novo inicio proprio e outra atribuicao. Usuarios comuns so podem iniciar jornadas para si mesmos. Dados gerais (experiencia profissional, atuacao de perfil, proficiencia em ingles), cursos, certificacoes e competencias sao preenchidos depois, em etapas proprias (ver PATCH /journeys/{journey}/answers, POST /journeys/{journey}/courses, POST /journeys/{journey}/certifications e POST /journeys/{journey}/competencies). Para testar no Swagger local, faca login antes em /auth/login usando o token retornado por /auth/csrf-token; nao cole manualmente o cookie no botao Authorize.
       operationId: createUserJourney
       security:
         - sessionAuth: []
@@ -2128,7 +2128,7 @@ paths:
         "419":
           $ref: "#/components/responses/CsrfTokenMismatch"
         "422":
-          description: Erro de validacao ou perfil diferente do perfil selecionado para a primeira jornada
+          description: Erro de validacao ou perfil diferente do perfil selecionado para a primeira jornada propria
           content:
             application/json:
               schema:

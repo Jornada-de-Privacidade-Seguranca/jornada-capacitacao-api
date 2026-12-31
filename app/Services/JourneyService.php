@@ -123,8 +123,6 @@ class JourneyService
         $this->userRepository->lockForUpdate($userId);
 
         $user = $this->userRepository->findById($userId) ?? $requestedUser;
-        $this->ensureInitialJourneyProfileSelection($user, $journeyProfileId);
-
         $ongoingJourney = $this->journeyRepository->findOngoingByUserForUpdate($userId);
         $pendingAssignedJourney = $this->journeyRepository->findPendingAssignedByUserForUpdate($userId);
         $isQueuedAssignment = $this->shouldQueueAssignedJourney(
@@ -132,6 +130,7 @@ class JourneyService
             ongoingJourney: $ongoingJourney,
             pendingAssignedJourney: $pendingAssignedJourney,
         );
+        $this->ensureInitialJourneyProfileSelection($user, $journeyProfileId, $isOwnJourney);
         $createdAt = now();
 
         return $this->journeyRepository->create([
@@ -145,9 +144,12 @@ class JourneyService
         ]);
     }
 
-    private function ensureInitialJourneyProfileSelection(Usuario $user, int $journeyProfileId): void
-    {
-        if ($this->journeyRepository->hasAnyJourney((int) $user->PK_USUARIO)) {
+    private function ensureInitialJourneyProfileSelection(
+        Usuario $user,
+        int $journeyProfileId,
+        bool $isOwnJourney,
+    ): void {
+        if (! $isOwnJourney || $this->journeyRepository->hasOwnJourney((int) $user->PK_USUARIO)) {
             return;
         }
 
@@ -198,7 +200,7 @@ class JourneyService
             $this->userRepository->lockForUpdate((int) $authenticatedUser->PK_USUARIO);
             $user = $this->userRepository->findById((int) $authenticatedUser->PK_USUARIO);
 
-            if ($user?->FK_PERFIL_JORNADA !== null && $this->journeyRepository->hasJourneyForProfile(
+            if ($user?->FK_PERFIL_JORNADA !== null && $this->journeyRepository->hasOwnJourneyForProfile(
                 (int) $authenticatedUser->PK_USUARIO,
                 (int) $user->FK_PERFIL_JORNADA,
             )) {
