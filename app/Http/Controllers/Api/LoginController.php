@@ -44,6 +44,7 @@ class LoginController
 
         Auth::login($user);
         $request->session()->regenerate();
+        $request->session()->put('auth_session_version', (int) $user->NU_VERSAO_SESSAO);
 
         return ApiResponse::success(
             data: (new AuthenticatedUserResource($user))->resolve(),

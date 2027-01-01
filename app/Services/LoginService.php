@@ -27,6 +27,11 @@ class LoginService
             throw new InactiveUserAccountException;
         }
 
+        $user->setAttribute(
+            'password_recovery_notice',
+            $this->userRepository->consumePasswordRecoveryNotice((int) $user->PK_USUARIO),
+        );
+
         return $user;
     }
 }

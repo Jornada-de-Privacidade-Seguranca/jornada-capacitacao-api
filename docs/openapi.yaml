@@ -181,6 +181,106 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/StandardError"
+  /auth/password-recovery:
+    post:
+      tags:
+        - Auth
+      summary: Redefine a senha com um codigo de recuperacao offline
+      description: A pessoa informa o e-mail, um dos codigos offline de uso unico e a nova senha. Codigos sao gerados com 128 bits, armazenados somente como hash, e tentativas sao limitadas por IP e conta. E-mail desconhecido, conta inativa, codigo incorreto ou codigo ja utilizado recebem a mesma resposta. O sucesso invalida todos os demais codigos e todas as sessoes, nao autentica automaticamente e registra um aviso interno para o proximo login.
+      operationId: recoverPasswordWithOfflineCode
+      x-rate-limit: 10 requisicoes por minuto por IP e 5 por minuto por e-mail normalizado.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PasswordRecoveryPayload"
+            examples:
+              valid:
+                value:
+                  email: maria.silva@example.com
+                  recovery_code: 0123456789ABCDEF0123456789ABCDEF
+                  password: NovaSenhaSegura123
+                  password_confirmation: NovaSenhaSegura123
+      responses:
+        "200":
+          description: Senha redefinida; e necessario entrar normalmente
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PasswordRecoveryResponse"
+        "422":
+          description: Dados invalidos ou informacoes de recuperacao invalidas
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/StandardError"
+                  - $ref: "#/components/schemas/StandardValidationError"
+        "429":
+          description: Limite de tentativas excedido
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StandardError"
+        "500":
+          description: Falha ao redefinir a senha
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StandardError"
+  /auth/recovery-codes:
+    post:
+      tags:
+        - Auth
+      summary: Gera ou regenera codigos de recuperacao offline
+      description: Exige sessao autenticada, CSRF e reautenticacao com a senha atual. Gera 10 codigos aleatorios independentes com 128 bits cada; devolve o conjunto apenas nesta resposta e armazena somente hashes. Regenerar invalida todos os codigos anteriores. Copie ou imprima os codigos e guarde-os offline; a API nao permite consulta posterior. Limite de 3 emissoes por minuto por usuario.
+      operationId: issuePasswordRecoveryCodes
+      security:
+        - sessionAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IssuePasswordRecoveryCodesPayload"
+            examples:
+              valid:
+                value:
+                  current_password: SenhaAtualSegura123
+      responses:
+        "200":
+          description: Os codigos foram gerados e sao exibidos somente nesta resposta
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PasswordRecoveryCodesResponse"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "419":
+          $ref: "#/components/responses/CsrfTokenMismatch"
+        "422":
+          description: Senha atual invalida ou dados invalidos
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/StandardError"
+                  - $ref: "#/components/schemas/StandardValidationError"
+        "429":
+          description: Limite de emissoes excedido
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StandardError"
+        "500":
+          description: Falha ao gerar codigos
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StandardError"
   /template-example:
     get:
       tags:
@@ -1097,7 +1197,7 @@ paths:
       tags:
         - Auth
       summary: Autentica um usuario
-      description: Valida e-mail e senha, bloqueia contas inativas, cria sessao de autenticacao controlada pelo backend e retorna o perfil do usuario autenticado para redirecionamento no front-end. A resposta inclui o tempo maximo de inatividade da sessao, em minutos. No Swagger local, execute antes GET /auth/csrf-token, copie data.csrf_token para o header X-CSRF-TOKEN desta chamada e nao use o botao Authorize para colar cookies manualmente; o navegador enviara o cookie HttpOnly automaticamente depois do login.
+      description: Valida e-mail e senha, bloqueia contas inativas, cria sessao de autenticacao controlada pelo backend e retorna o perfil do usuario autenticado para redirecionamento no front-end. A resposta inclui o tempo maximo de inatividade da sessao, em minutos e password_recovery_notice=true uma unica vez apos recuperacao por codigo. No Swagger local, execute antes GET /auth/csrf-token, copie data.csrf_token para o header X-CSRF-TOKEN desta chamada e nao use o botao Authorize para colar cookies manualmente; o navegador enviara o cookie HttpOnly automaticamente depois do login.
       operationId: loginUser
       x-rate-limit: 5 requisicoes por minuto por combinacao de IP e e-mail normalizado.
       parameters:
@@ -1145,6 +1245,7 @@ paths:
                         profile_type_id: 3
                         profile_type_name: Usuário
                       active_status: 1
+                      password_recovery_notice: false
                     meta:
                       session:
                         lifetime_minutes: 120
@@ -1180,6 +1281,7 @@ paths:
                         profile_type_id: 1
                         profile_type_name: Administrador
                       active_status: 1
+                      password_recovery_notice: false
                     meta:
                       session:
                         lifetime_minutes: 120
@@ -5039,6 +5141,7 @@ components:
         - role
         - profile
         - active_status
+        - password_recovery_notice
       properties:
         id:
           type: integer
@@ -5087,6 +5190,10 @@ components:
           type: integer
           description: 1 representa conta ativa.
           example: 1
+        password_recovery_notice:
+          type: boolean
+          description: true uma unica vez no primeiro login depois de recuperar a senha; o aviso orienta a pessoa a gerar novos codigos offline.
+          example: false
     AuthenticatedUserProfile:
       type: object
       required:
@@ -6649,6 +6756,83 @@ components:
           format: password
           maxLength: 100
           example: SenhaSegura123
+    IssuePasswordRecoveryCodesPayload:
+      type: object
+      required:
+        - current_password
+      properties:
+        current_password:
+          type: string
+          format: password
+          maxLength: 100
+    PasswordRecoveryPayload:
+      type: object
+      required:
+        - email
+        - recovery_code
+        - password
+        - password_confirmation
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 100
+        recovery_code:
+          type: string
+          minLength: 32
+          maxLength: 32
+          pattern: "^[A-Fa-f0-9]{32}$"
+          description: Codigo offline hexadecimal de 128 bits, mostrado uma unica vez ao usuario.
+        password:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 100
+        password_confirmation:
+          type: string
+          format: password
+    PasswordRecoveryCodesResponse:
+      type: object
+      required:
+        - success
+        - message
+        - data
+      properties:
+        success:
+          type: boolean
+          const: true
+        message:
+          type: string
+          example: Guarde estes codigos em um local offline seguro. Eles nao poderao ser exibidos novamente.
+        data:
+          type: object
+          required:
+            - recovery_codes
+          properties:
+            recovery_codes:
+              type: array
+              minItems: 10
+              maxItems: 10
+              items:
+                type: string
+                minLength: 32
+                maxLength: 32
+                pattern: "^[A-F0-9]{32}$"
+    PasswordRecoveryResponse:
+      type: object
+      required:
+        - success
+        - message
+        - data
+      properties:
+        success:
+          type: boolean
+          const: true
+        message:
+          type: string
+          example: Senha redefinida. Entre novamente; os outros codigos e sessoes foram invalidados.
+        data:
+          type: "null"
     CertificationOptionListResponse:
       type: object
       required:

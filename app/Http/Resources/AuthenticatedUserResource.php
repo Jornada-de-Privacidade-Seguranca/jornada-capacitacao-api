@@ -46,6 +46,7 @@ class AuthenticatedUserResource extends JsonResource
                 'journey_profile_name_en' => $this->selectedJourneyProfile?->NO_PERFIS_EN,
             ],
             'active_status' => $this->ST_ATIVO,
+            'password_recovery_notice' => (bool) ($this->password_recovery_notice ?? false),
         ];
     }
 

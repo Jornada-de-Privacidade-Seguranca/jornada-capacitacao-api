@@ -52,6 +52,19 @@ class AuthenticateSessionUser
             );
         }
 
+        $sessionVersion = (int) $request->session()->get('auth_session_version', 0);
+        if ($sessionVersion !== (int) ($user->NU_VERSAO_SESSAO ?? 0)) {
+            Auth::logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+
+            return ApiResponse::error(
+                message: 'A sessao expirou. Entre novamente.',
+                status: Response::HTTP_UNAUTHORIZED,
+                code: 'UNAUTHENTICATED',
+            );
+        }
+
         $guard->setUser($user);
 
         return $next($request);

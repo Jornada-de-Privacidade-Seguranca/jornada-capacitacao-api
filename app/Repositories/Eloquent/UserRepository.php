@@ -145,6 +145,14 @@ class UserRepository implements UserRepositoryInterface
         $user->delete();
     }
 
+    public function consumePasswordRecoveryNotice(int $userId): bool
+    {
+        return Usuario::query()
+            ->whereKey($userId)
+            ->where('ST_AVISO_RECUPERACAO_SENHA', true)
+            ->update(['ST_AVISO_RECUPERACAO_SENHA' => false]) === 1;
+    }
+
     private function applyUserSearch(Builder $query, string $search): void
     {
         $escapedSearchTerm = $this->escapeSearchWildcards($this->normalizeSearchTerm($search));

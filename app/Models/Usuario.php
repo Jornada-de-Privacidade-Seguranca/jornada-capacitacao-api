@@ -35,6 +35,8 @@ class Usuario extends JornadaModel implements AuthenticatableContract
         'ST_ATIVO',
         'TP_ATIVACAO',
         'DH_ATIVACAO',
+        'NU_VERSAO_SESSAO',
+        'ST_AVISO_RECUPERACAO_SENHA',
     ];
 
     protected $hidden = [
@@ -46,6 +48,8 @@ class Usuario extends JornadaModel implements AuthenticatableContract
         'DH_ATIVACAO' => 'datetime',
         'DH_EXCLUIDO_EM' => 'datetime',
         'ST_ATIVO' => 'integer',
+        'NU_VERSAO_SESSAO' => 'integer',
+        'ST_AVISO_RECUPERACAO_SENHA' => 'boolean',
     ];
 
     public function getAuthPasswordName(): string
