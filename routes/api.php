@@ -22,6 +22,7 @@ use App\Http\Controllers\Api\JourneyProfileSelectionController;
 use App\Http\Controllers\Api\JourneyResultPdfController;
 use App\Http\Controllers\Api\LoginController;
 use App\Http\Controllers\Api\LogoutController;
+use App\Http\Controllers\Api\PasswordRecoveryController;
 use App\Http\Controllers\Api\SystemSummaryController;
 use App\Http\Controllers\Api\TemplateExampleController;
 use App\Http\Controllers\Api\UserAccountAdministrationController;
@@ -39,6 +40,8 @@ Route::post('/auth/invitations/validate', [UserInvitationController::class, 'val
     ->middleware('throttle:invitation-token');
 Route::post('/auth/invitations/complete', [UserInvitationController::class, 'complete'])
     ->middleware('throttle:invitation-completion');
+Route::post('/auth/password-recovery', [PasswordRecoveryController::class, 'recover'])
+    ->middleware('throttle:password-recovery');
 
 // Rota temporaria de teste/scaffold do projeto.
 // Quando o projeto nao precisar mais demonstrar o contrato padrao, remova este exemplo.
@@ -63,6 +66,8 @@ Route::middleware([StartSession::class, ValidateSessionCsrfToken::class])->group
         Route::post('/admin/user-invitations', [UserInvitationController::class, 'store'])
             ->middleware('permission:users.register')
             ->middleware('throttle:user-invitation');
+        Route::post('/auth/recovery-codes', [PasswordRecoveryController::class, 'issue'])
+            ->middleware('throttle:recovery-code-issue');
         Route::get('/admin/results', [AdminResultController::class, 'index'])
             ->middleware('permission:results.view_all');
         Route::get('/admin/results/metrics', [AdminResultController::class, 'metrics'])

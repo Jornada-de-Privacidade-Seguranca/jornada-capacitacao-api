@@ -37,4 +37,6 @@ interface UserRepositoryInterface
     public function countActiveAdministratorsExcept(int $userId): int;
 
     public function softDelete(Usuario $user): void;
+
+    public function consumePasswordRecoveryNotice(int $userId): bool;
 }
